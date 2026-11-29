@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Fixed
+
+- HTTP responses that exceed the body size limit now retain a capped body and report an
+  interruption. `posting run` reports the request as failed even when the HTTP status is 200.
+
 ## 3.0.0-beta.1 [15th October 2026]
 
 ### Added

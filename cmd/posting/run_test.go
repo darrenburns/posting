@@ -368,3 +368,26 @@ grpc:
 		}
 	}
 }
+
+func TestRunFailsForTruncatedHTTPBody(t *testing.T) {
+	const responseCap = 64 << 20
+	dir := runTestDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := strings.Repeat("x", 1<<20)
+		for range responseCap / len(chunk) {
+			if _, err := io.WriteString(w, chunk); err != nil {
+				return
+			}
+		}
+		_, _ = io.WriteString(w, "x")
+	}))
+	defer server.Close()
+	writeRunFile(t, dir, "large.posting.yaml", "url: "+server.URL+"\n")
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"run", "-c", dir}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "FAILED large.posting.yaml: 200 Stream interrupted") ||
+		!strings.Contains(stdout.String(), "0 passed, 1 failed, 0 skipped") {
+		t.Fatalf("run exited %d: %s / %s", code, &stdout, &stderr)
+	}
+}
