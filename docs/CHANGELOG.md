@@ -1,8 +1,10 @@
 ## Unreleased
 
+## 2.11.3 [4th December 2026]
+
 ### Fixed
 
-- Decode url-encoded form bodies when importing a curl command, so `--data-raw 'email=jay%40example.com'` is no longer sent double-encoded.
+- Decode url-encoded form bodies when importing a curl command, so `--data-raw 'email=jay%40example.com'` is no longer sent double-encoded (#413).
 
 ## 2.11.2 [5th October 2026]
 
