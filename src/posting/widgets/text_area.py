@@ -244,21 +244,26 @@ class PostingTextArea(TextArea):
 
         editor_args.append(temp_file_name)
 
-        with self.app.suspend():
-            try:
-                subprocess.call(editor_args)
-            except OSError:
-                self.app.notify(
-                    severity="error",
-                    title="Can't run command",
-                    message=f"The command [b]{command}[/b] failed to run.",
-                )
+        try:
+            with self.app.suspend():
+                try:
+                    subprocess.call(editor_args)
+                except OSError:
+                    self.app.notify(
+                        severity="error",
+                        title="Can't run command",
+                        message=f"The command [b]{command}[/b] failed to run.",
+                    )
 
-        with open(temp_file_name, "r", encoding="utf-8") as temp_file:
             if not self.read_only:
-                self.text = temp_file.read()
+                with open(temp_file_name, "r", encoding="utf-8") as temp_file:
+                    self.text = temp_file.read()
+        finally:
+            try:
+                os.remove(temp_file_name)
+            except FileNotFoundError:
+                pass
 
-        os.remove(temp_file_name)
         self.app.refresh()
 
     def on_key(self, event: events.Key) -> None:
