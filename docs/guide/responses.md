@@ -49,9 +49,10 @@ for the entire response and report interruptions as failures.
 
 ## Body
 
-The response body, syntax highlighted based on its `Content-Type`. JSON, HTML, XML, CSS, JavaScript
+The response body, syntax highlighted based on its `Content-Type` (and automatically formatted and highlighted as JSON when an unlabeled or plain-text body is a JSON object or array). JSON, HTML, XML, CSS, JavaScript
 and YAML are highlighted. JSON is also indented to make it easier to read; to see JSON exactly as the
-server sent it, set `response.prettify_json: false` in your [configuration](./configuration.md).
+server sent it, set `response.prettify_json: false` in your [configuration](./configuration.md). To save
+the original response bytes to disk, choose **Save response body…** in the command palette.
 
 Move into the body with ++down++ (or jump to it with ++ctrl+o++ then ++a++, then ++down++) to move
 through it and select text. The body is read-only, and supports the same Vim-style keys as Posting 2.

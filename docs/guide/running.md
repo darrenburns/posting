@@ -119,6 +119,15 @@ Repeat `--env` to layer names or files, with later values winning:
 posting run api --env dev --env ./overrides.env
 ```
 
+Use `--var NAME=VALUE` (`-v NAME=VALUE`) to override individual variables inline for a single run.
+Repeat `--var` to set several; later values win. Inline variables take precedence over environment
+files and request-scoped variables, while response captures from earlier requests in the run still
+update them for subsequent requests:
+
+```bash
+posting run api --env staging --var USER_ID=42 --var DRY_RUN=true
+```
+
 Use environment files to refer to secrets supplied by your shell, rather than putting credentials on the
 command line or committing them:
 

@@ -183,14 +183,18 @@ func (a *App) responseCommands() []t.CommandPaletteItem {
 	if s != nil && s.responseImage.Peek() != nil {
 		items = append(items,
 			t.CommandPaletteItem{Label: "Toggle image preview", Hint: "f2", Action: a.run(s.toggleImagePreview)},
+		)
+	}
+	if s != nil && s.response.Peek() != nil {
+		items = append(items,
 			t.CommandPaletteItem{Label: "Save response body…", Description: "Save the original bytes to a file", Action: func() {
 				a.palette.SetNextFocusIDOnClose("response-save-path")
 				a.run(func() { a.openResponseSave(s.response.Peek()) })()
 			}},
 		)
-		if !s.responseAsText.Peek() {
-			return items
-		}
+	}
+	if s != nil && s.responseImage.Peek() != nil && !s.responseAsText.Peek() {
+		return items
 	}
 	return append(items,
 		t.CommandPaletteItem{Label: "Copy response body", Action: a.run(a.copyResponseBody)},

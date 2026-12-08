@@ -104,6 +104,12 @@ func IsSensitiveName(name string) bool {
 	return false
 }
 
+// IsVariableName reports whether name is a valid variable identifier
+// (starts with an ASCII letter or underscore, followed by letters, digits or underscores).
+func IsVariableName(name string) bool {
+	return isIdentifier(name)
+}
+
 func isIdentifier(s string) bool {
 	if s == "" {
 		return false

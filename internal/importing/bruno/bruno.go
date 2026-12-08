@@ -69,9 +69,6 @@ func warn(result *importing.Result, s string) {
 }
 func diagnostics(d document, result *importing.Result) {
 	for _, b := range d {
-		if b.name == "body:multipart-form" || b.name == "body:file" {
-			warn(result, b.name+" is not imported")
-		}
 		if strings.HasPrefix(b.name, "script:") || b.name == "tests" || b.name == "assert" || b.name == "vars:post-response" || b.name == "example" || b.name == "app" {
 			warn(result, b.name+" is not imported or executed")
 		}
@@ -185,14 +182,14 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 		return nil, err
 	}
 	m := values(meta)
-	if t := m["type"]; t != "" && t != "http" && t != "graphql" && t != "grpc" {
+	if t := m["type"]; t != "" && t != "http" && t != "graphql" && t != "grpc" && t != "ws" {
 		warn(result, "skipped unsupported Bruno request type "+t)
 		return nil, nil
 	}
 	var method string
 	for _, b := range d {
 		switch b.name {
-		case "get", "post", "put", "delete", "patch", "head", "options", "connect", "trace", "http", "grpc":
+		case "get", "post", "put", "delete", "patch", "head", "options", "connect", "trace", "http", "grpc", "ws":
 			if method != "" {
 				return nil, fmt.Errorf("multiple HTTP method blocks")
 			}
@@ -217,7 +214,7 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 			valid = true
 		}
 	}
-	if !valid && method != "grpc" {
+	if !valid && method != "grpc" && method != "ws" {
 		warn(result, "skipped HTTP method "+actualMethod+" unsupported by Posting request files")
 		return nil, nil
 	}
@@ -246,7 +243,7 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 			vars[strings.TrimPrefix(v.Name, "@")] = v.Value
 		}
 	}
-	expansion := expander{vars: vars, result: result}
+	expansion := expander{vars: vars, result: result, allowGenerated: true}
 	if parent.deferred {
 		r.VariableScope = &model.VariableScope{Variables: map[string]string{}}
 		unrepresentable := map[string]string{}
@@ -350,6 +347,37 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 		r.Auth = model.Auth{Type: model.AuthType(mode), Username: fields["username"], Password: fields["password"]}
 	case "bearer":
 		r.Auth = model.Auth{Type: model.AuthBearer, Token: fields["token"]}
+	case "oauth2":
+		grant := strings.TrimSpace(fields["grant_type"])
+		switch grant {
+		case "authorization_code", "client_credentials":
+			clientAuth := "client_secret_post"
+			if strings.TrimSpace(fields["credentials_placement"]) == "basic_auth_header" {
+				clientAuth = "client_secret_basic"
+			}
+			if strings.TrimSpace(fields["token_placement"]) == "url" {
+				warn(result, "OAuth 2.0 tokens in query parameters are not supported; Posting sends tokens in the Authorization header")
+			}
+			oauth := model.OAuth2{
+				GrantType:    grant,
+				TokenURL:     fields["access_token_url"],
+				ClientID:     fields["client_id"],
+				ClientSecret: fields["client_secret"],
+				Scope:        fields["scope"],
+				ClientAuth:   clientAuth,
+			}
+			if grant == "authorization_code" {
+				oauth.AuthorizationURL = fields["authorization_url"]
+				oauth.RedirectURI = fields["callback_url"]
+			}
+			r.Auth = model.Auth{Type: model.AuthOAuth2, OAuth2: oauth}
+		default:
+			if grant == "" {
+				warn(result, "unsupported authentication oauth2 (missing grant_type); credentials were not imported")
+			} else {
+				warn(result, "unsupported authentication oauth2 grant_type "+grant+"; credentials were not imported")
+			}
+		}
 	case "apikey":
 		kv := model.KeyValue{Name: fields["key"], Value: fields["value"], Enabled: true}
 		switch fields["placement"] {
@@ -370,7 +398,10 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 	bodyMode := http["body"]
 	if method == "grpc" {
 		bodyMode = "grpc"
+	} else if method == "ws" {
+		bodyMode = "ws"
 	}
+	wsJSON := false
 	switch bodyMode {
 	case "", "none":
 	case "json", "text", "xml", "sparql":
@@ -386,6 +417,19 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 		if err != nil {
 			return nil, err
 		}
+	case "multipart-form":
+		rows, e := d.pairs("body:multipart-form")
+		if e != nil {
+			return nil, e
+		}
+		r.Body = model.Body{Type: model.BodyMultipart, Multipart: brunoMultipartParts(rows)}
+	case "file":
+		rows, e := d.pairs("body:file")
+		if e != nil {
+			return nil, e
+		}
+		filePath, ct := brunoFileBody(rows, result)
+		r.Body = model.Body{Type: model.BodyFile, File: filePath, ContentType: ct}
 	case "graphql":
 		// Variables in both are expanded below, with the other fields.
 		r.Payload = model.GraphQL{Query: d.text("body:graphql"), Variables: d.text("body:graphql:vars")}
@@ -399,6 +443,13 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 			Message: message,
 			Protos:  grpcProtos(http["protoPath"], parent.protoImports, result),
 		}
+	case "ws":
+		message, isJSON, e := wsMessage(d, result)
+		if e != nil {
+			return nil, e
+		}
+		wsJSON = isJSON
+		r.Payload = model.WebSocket{Message: message}
 	default:
 		warn(result, "unsupported body mode "+bodyMode+"; body was not imported")
 	}
@@ -449,11 +500,29 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 	r.Auth.Username = expansion.expand(r.Auth.Username, nil)
 	r.Auth.Password = expansion.expand(r.Auth.Password, nil)
 	r.Auth.Token = expansion.expand(r.Auth.Token, nil)
+	if r.Auth.Type == model.AuthOAuth2 {
+		r.Auth.OAuth2.AuthorizationURL = expansion.expand(r.Auth.OAuth2.AuthorizationURL, nil)
+		r.Auth.OAuth2.TokenURL = expansion.expand(r.Auth.OAuth2.TokenURL, nil)
+		r.Auth.OAuth2.ClientID = expansion.expand(r.Auth.OAuth2.ClientID, nil)
+		r.Auth.OAuth2.ClientSecret = expansion.expand(r.Auth.OAuth2.ClientSecret, nil)
+		r.Auth.OAuth2.Scope = expansion.expand(r.Auth.OAuth2.Scope, nil)
+		r.Auth.OAuth2.RedirectURI = expansion.expand(r.Auth.OAuth2.RedirectURI, nil)
+	}
 	for _, rows := range [][]model.KeyValue{r.Headers, r.Query, r.PathParams, r.Body.Form} {
 		for i := range rows {
 			rows[i].Name = expansion.expand(rows[i].Name, nil)
 			rows[i].Value = expansion.expand(rows[i].Value, nil)
 		}
+	}
+	for i := range r.Body.Multipart {
+		r.Body.Multipart[i].Name = expansion.expand(r.Body.Multipart[i].Name, nil)
+		r.Body.Multipart[i].Value = expansion.expand(r.Body.Multipart[i].Value, nil)
+		r.Body.Multipart[i].File = expansion.expand(r.Body.Multipart[i].File, nil)
+		r.Body.Multipart[i].ContentType = expansion.expand(r.Body.Multipart[i].ContentType, nil)
+	}
+	if r.Body.Type == model.BodyFile {
+		r.Body.File = expansion.expand(r.Body.File, nil)
+		r.Body.ContentType = expansion.expand(r.Body.ContentType, nil)
 	}
 	// Bruno selects JSON string escaping from the effective Content-Type after
 	// header interpolation, rather than from the body editor's selected mode.
@@ -479,12 +548,120 @@ func convert(d document, parent scope, result *importing.Result) (*model.Request
 		if r.Auth.Type == model.AuthDigest {
 			warn(result, "gRPC requests can't use digest authentication; credentials were not imported")
 		}
+	case model.WebSocket:
+		p.Message = expansion.expandMode(p.Message, nil, wsJSON)
+		r.Payload = p
+		if r.Auth.Type == model.AuthDigest {
+			warn(result, "WebSocket requests can't use digest authentication; credentials were not imported")
+		}
 	}
 	if expansion.err != nil {
 		return nil, expansion.err
 	}
 	r = model.Normalize(r)
 	return &r, nil
+}
+
+// brunoMultipartParts parses Bruno's body:multipart-form rows, including
+// @file(path|path2) and trailing @contentType(...) suffixes.
+func brunoMultipartParts(rows []model.KeyValue) []model.Part {
+	parts := make([]model.Part, 0, len(rows))
+	for _, row := range rows {
+		val, ct := stripContentTypeSuffix(row.Value)
+		if files, ok := parseBrunoFileRef(val); ok {
+			if len(files) == 0 {
+				parts = append(parts, model.Part{Type: model.PartFile, Name: row.Name, ContentType: ct, Enabled: row.Enabled})
+				continue
+			}
+			for _, f := range files {
+				parts = append(parts, model.Part{Type: model.PartFile, Name: row.Name, File: f, ContentType: ct, Enabled: row.Enabled})
+			}
+			continue
+		}
+		parts = append(parts, model.Part{Type: model.PartText, Name: row.Name, Value: val, ContentType: ct, Enabled: row.Enabled})
+	}
+	return parts
+}
+
+func brunoFileBody(rows []model.KeyValue, result *importing.Result) (string, string) {
+	var enabled []model.KeyValue
+	for _, row := range rows {
+		if row.Enabled {
+			enabled = append(enabled, row)
+		}
+	}
+	if len(enabled) == 0 {
+		return "", ""
+	}
+	if len(enabled) > 1 {
+		warn(result, fmt.Sprintf("body:file has %d enabled files; imported only the first", len(enabled)))
+	}
+	val, ct := stripContentTypeSuffix(enabled[0].Value)
+	if files, ok := parseBrunoFileRef(val); ok && len(files) > 0 {
+		return files[0], ct
+	}
+	return val, ct
+}
+
+func stripContentTypeSuffix(val string) (string, string) {
+	trimmed := strings.TrimSpace(val)
+	if !strings.HasSuffix(trimmed, ")") {
+		return val, ""
+	}
+	idx := strings.LastIndex(trimmed, "@contentType(")
+	if idx < 0 {
+		return val, ""
+	}
+	ct := strings.TrimSpace(trimmed[idx+len("@contentType(") : len(trimmed)-1])
+	rest := strings.TrimSpace(trimmed[:idx])
+	return rest, ct
+}
+
+func parseBrunoFileRef(val string) ([]string, bool) {
+	trimmed := strings.TrimSpace(val)
+	if !strings.HasPrefix(trimmed, "@file(") || !strings.HasSuffix(trimmed, ")") {
+		return nil, false
+	}
+	inner := trimmed[len("@file(") : len(trimmed)-1]
+	if strings.TrimSpace(inner) == "" {
+		return nil, true
+	}
+	var paths []string
+	for _, part := range strings.Split(inner, "|") {
+		if p := strings.TrimSpace(part); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, true
+}
+
+func wsMessage(d document, result *importing.Result) (string, bool, error) {
+	type msg struct {
+		content string
+		isJSON  bool
+	}
+	var msgs []msg
+	for _, b := range d {
+		if b.name != "body:ws" {
+			continue
+		}
+		rows, err := parsePairs(b.text)
+		if err != nil {
+			return "", false, fmt.Errorf("body:ws: %w", err)
+		}
+		vals := values(rows)
+		msgs = append(msgs, msg{
+			content: vals["content"],
+			isJSON:  strings.EqualFold(strings.TrimSpace(vals["type"]), "json"),
+		})
+	}
+	if len(msgs) == 0 {
+		return "", false, nil
+	}
+	if len(msgs) > 1 {
+		warn(result, fmt.Sprintf("WebSocket request has %d messages; imported only the first", len(msgs)))
+	}
+	return msgs[0].content, msgs[0].isJSON, nil
 }
 
 // grpcMessage is a request's body:grpc messages as one protojson value: an
@@ -630,11 +807,12 @@ var reference = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
 var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type expander struct {
-	vars   map[string]string
-	result *importing.Result
-	count  int
-	bytes  int
-	err    error
+	vars           map[string]string
+	result         *importing.Result
+	allowGenerated bool
+	count          int
+	bytes          int
+	err            error
 }
 
 func (e *expander) expand(s string, stack []string) string { return e.expandMode(s, stack, false) }
@@ -686,6 +864,11 @@ func (e *expander) expandMode(s string, stack []string, jsonBody bool) string {
 			}
 			if identifier.MatchString(name) {
 				return "${" + name + "}"
+			}
+			if e.allowGenerated {
+				if gen, ok := importing.GeneratedVariable(strings.ReplaceAll(name, "$$", "$")); ok {
+					return gen
+				}
 			}
 			warn(e.result, "unsupported variable reference "+name+" retained")
 			return ref

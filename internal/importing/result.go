@@ -35,6 +35,24 @@ type Environment struct {
 	Variables []model.Variable
 }
 
+// GeneratedVariable maps Postman/Bruno dynamic variable names (without braces,
+// e.g. "$guid" or "$randomInt") to Posting's ${$name} generator syntax.
+func GeneratedVariable(name string) (string, bool) {
+	switch name {
+	case "$guid", "$randomUUID", "$uuid":
+		return "${$uuid}", true
+	case "$timestamp":
+		return "${$timestamp}", true
+	case "$timestampMs":
+		return "${$timestampMs}", true
+	case "$isoTimestamp":
+		return "${$isoTimestamp}", true
+	case "$randomInt":
+		return "${$randomInt}", true
+	}
+	return "", false
+}
+
 // BracedOnly rewrites text escaped for model.Substitute, where every literal
 // "$" is written "$$", for a field that only substitutes ${NAME}, such as a
 // GraphQL query. There a lone "$" not followed by "{" is already literal, so

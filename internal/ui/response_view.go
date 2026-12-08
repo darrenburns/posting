@@ -305,8 +305,9 @@ func (b responseBody) Build(ctx t.BuildContext) t.Widget {
 		return responseImageView{app: b.app, session: s}
 	}
 	contentType := resp.ContentType()
+	language := responseLanguage(contentType, resp.Body, s.responseJSON.Get() != nil)
 	copyBody := func() { b.app.notify(s.copyBody(), toastSuccess) }
-	highlighter := b.app.bodyHighlighter(theme, languageFor(contentType), false)
+	highlighter := b.app.bodyHighlighter(theme, language, false)
 	if isFocusedID(ctx, "resp-body") {
 		highlighter = withBracketMatch(highlighter, s.responseBody)
 	}
@@ -318,7 +319,7 @@ func (b responseBody) Build(ctx t.BuildContext) t.Widget {
 		Highlighter:   highlighter,
 		Style:         t.Style{Width: t.Flex(1), BackgroundColor: theme.Background, Padding: t.EdgeInsetsXY(1, 0)},
 		MouseDown:     func(t.MouseEvent) { s.responseVisual.Set(false) },
-		ExtraKeybinds: append(s.responseBodyKeybinds(copyBody, s.responseVisual.Get()), b.app.externalKeybinds(s.responseBody, languageFor(contentType), nil)...),
+		ExtraKeybinds: append(s.responseBodyKeybinds(copyBody, s.responseVisual.Get()), b.app.externalKeybinds(s.responseBody, language, nil)...),
 	}
 	if image {
 		area.ExtraKeybinds = append(area.ExtraKeybinds, t.Keybind{Key: "f2", Name: "Image preview", Action: s.toggleImagePreview})
@@ -635,12 +636,40 @@ func (r responseTrace) Build(ctx t.BuildContext) t.Widget {
 	}
 }
 
-// formatBody pretty-prints JSON bodies and returns others unchanged.
+// looksLikeJSONContainer checks in O(1) whether body's trimmed bytes start and
+// end with matching JSON object or array delimiters.
+func looksLikeJSONContainer(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) < 2 {
+		return false
+	}
+	return (trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}') ||
+		(trimmed[0] == '[' && trimmed[len(trimmed)-1] == ']')
+}
+
+// responseLanguage chooses a syntax highlighter language for a response body,
+// falling back to JSON when the content type has no explicit lexer and the body
+// is a valid JSON object or array.
+func responseLanguage(contentType string, body []byte, validJSON bool) string {
+	if lang := languageFor(contentType); lang != "" {
+		return lang
+	}
+	if validJSON && looksLikeJSONContainer(body) {
+		return "json"
+	}
+	return ""
+}
+
+// formatBody pretty-prints JSON bodies (including JSON objects/arrays whose
+// Content-Type is missing or generic like text/plain) and returns others unchanged.
 func formatBody(resp *model.Response, prettify bool) string {
-	if prettify && strings.Contains(resp.ContentType(), "json") {
-		var out bytes.Buffer
-		if err := json.Indent(&out, resp.Body, "", "  "); err == nil {
-			return out.String()
+	if prettify {
+		ct := resp.ContentType()
+		if strings.Contains(ct, "json") || (languageFor(ct) == "" && looksLikeJSONContainer(resp.Body)) {
+			var out bytes.Buffer
+			if err := json.Indent(&out, bytes.TrimSpace(resp.Body), "", "  "); err == nil {
+				return out.String()
+			}
 		}
 	}
 	return string(resp.Body)
