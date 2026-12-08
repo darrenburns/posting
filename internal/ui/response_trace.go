@@ -31,6 +31,7 @@ type traceInspector struct {
 	detailScroll  *t.ScrollState
 	split         *t.SplitPaneState
 	narrow        t.Signal[bool]
+	detailWidth   t.Signal[int]
 	detail        t.Signal[bool]
 	revealSecrets t.Signal[bool]
 	failedInspect t.Signal[bool]
@@ -43,6 +44,7 @@ func newTraceInspector() *traceInspector {
 		detailScroll:  t.NewScrollState(),
 		split:         t.NewSplitPaneState(0.34),
 		narrow:        t.NewSignal(false),
+		detailWidth:   t.NewSignal(0),
 		detail:        t.NewSignal(false),
 		revealSecrets: t.NewSignal(false),
 		failedInspect: t.NewSignal(false),
@@ -124,7 +126,7 @@ func (r responseTrace) Build(ctx t.BuildContext) t.Widget {
 			ScrollbarFadeDelay:  scrollbarFadeDelay,
 			ScrollbarTrackColor: t.RGBA(0, 0, 0, 0),
 			Style:               t.Style{Width: t.Flex(1), Height: t.Flex(1)},
-			Child:               t.Column{Style: t.Style{Width: t.Flex(1), Padding: inset}, Children: traceWaterfallRows(theme, events, 40)},
+			Child:               t.Column{Style: t.Style{Width: t.Flex(1), Padding: inset}, Children: traceWaterfallRows(theme, events, 0)},
 		}
 	}
 
@@ -452,10 +454,35 @@ func (d traceHopDetail) copyHeaders() {
 	d.app.notify("Copied "+pluralize(len(lines), "header"), toastSuccess)
 }
 
+// traceDetailInset is the padding around the hop details. The right side
+// keeps text clear of the scrollbar.
+var traceDetailInset = t.EdgeInsets{Left: 1, Right: 2}
+
+// traceDetailLayout measures the width the hop details have to lay out in, so
+// the timing bars and header columns fit it instead of being clipped. It wraps
+// the pane rather than the scrolled content: the pane's width depends on
+// nothing the measurement changes, so one extra frame always settles it,
+// whereas the content narrows whenever a scrollbar appears.
+type traceDetailLayout struct {
+	t.Column
+	state *traceInspector
+}
+
+func (v traceDetailLayout) Build(t.BuildContext) t.Widget { return v }
+func (v traceDetailLayout) ChildWidgets() []t.Widget      { return v.Children }
+func (v traceDetailLayout) OnLayout(_ t.BuildContext, metrics t.LayoutMetrics) {
+	// One more cell is the scrollbar's, whether or not it is showing.
+	w := metrics.Box().ContentWidth() - traceDetailInset.Horizontal() - 1
+	if w > 0 && w != v.state.detailWidth.Peek() {
+		t.Dispatch(func() { v.state.detailWidth.Set(w) })
+	}
+}
+
 func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 	theme := ctx.Theme()
 	state := d.session.traceState
 	reveal := state.revealSecrets.Get()
+	detailWidth := state.detailWidth.Get()
 	hop := d.hop
 	hasSecrets := hop.HasSensitiveData()
 
@@ -502,7 +529,7 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 		fg, _ := statusColors(theme, model.ClassifyStatus(hop.StatusCode))
 		status := fmt.Sprintf("%d", hop.StatusCode)
 		if hop.Reason != "" {
-			status += " " + hop.Reason
+			status += "\u00A0" + hop.Reason
 		}
 		addMeta(status, fg, true)
 	} else if hop.Error != "" {
@@ -511,7 +538,7 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 	if hop.RemoteAddr != "" {
 		label := hop.RemoteAddr
 		if hop.ReusedConn {
-			label += " (reused)"
+			label += "\u00A0(reused)"
 		}
 		addMeta(label, theme.TextMuted, false)
 	}
@@ -519,14 +546,14 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 		addMeta(hop.TLS, theme.TextMuted, false)
 	}
 	if hop.Authority != "" {
-		key := "Host: "
+		key := "Host:\u00A0"
 		if hop.Proto == "gRPC" {
-			key = ":authority: "
+			key = ":authority:\u00A0"
 		}
 		addMeta(key+hop.Authority, theme.TextMuted, false)
 	}
 	if hop.Duration > 0 {
-		addMeta(model.FormatDuration(hop.Duration), theme.TextMuted, false)
+		addMeta(strings.ReplaceAll(model.FormatDuration(hop.Duration), " ", "\u00A0"), theme.TextMuted, false)
 	}
 	if len(metaSpans) > 0 {
 		rows = append(rows, t.Text{Spans: metaSpans, Wrap: t.WrapSoft, Style: t.Style{Width: t.Flex(1)}})
@@ -574,14 +601,10 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 		})
 	}
 
-	// 4. Per-hop timing waterfall.
+	// 4. Per-hop timing waterfall, sized to fit the measured pane width.
 	if len(hop.Trace) > 0 {
-		barWidth := 40
-		if d.multiHop && !d.narrow {
-			barWidth = 26
-		}
 		rows = append(rows, traceSectionHeading(theme, "Timing", ""))
-		rows = append(rows, traceWaterfallRows(theme, hop.Trace, barWidth)...)
+		rows = append(rows, traceWaterfallRows(theme, hop.Trace, detailWidth)...)
 	}
 
 	// 5. Outgoing headers / metadata.
@@ -600,28 +623,58 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 	if len(hop.Headers) == 0 {
 		rows = append(rows, t.Text{Content: "None", Style: t.Style{ForegroundColor: theme.TextMuted, Italic: true}})
 	} else {
+		// Name | Value | Source columns when the values keep a readable width;
+		// otherwise each value wraps on its own line under its name.
+		const sourceWidth, gap, minValueWidth = 6, 2, 24
 		nameWidth := 10
 		for _, hdr := range hop.Headers {
-			nameWidth = max(nameWidth, utf8.RuneCountInString(hdr.Name))
+			nameWidth = max(nameWidth, ansi.StringWidth(hdr.Name))
 		}
-		nameWidth = min(nameWidth, 28) + 2
+		stacked := false
+		if detailWidth > 0 {
+			nameWidth = min(nameWidth, 28, max(12, detailWidth/3))
+			stacked = detailWidth-nameWidth-sourceWidth-2*gap < minValueWidth
+		} else {
+			nameWidth = min(nameWidth, 28)
+		}
 		for _, hdr := range hop.Headers {
 			val := hdr.Value
 			valFg := theme.Text
 			if !reveal {
-				if masked, sensitive := model.MaskWireHeader(hdr.Name, val); sensitive {
-					val = masked
+				var masked bool
+				if val, masked = model.MaskWireHeader(hdr.Name, val); masked {
 					valFg = theme.TextMuted
 				}
 			}
-			spans := []t.Span{
-				{Text: padRight(hdr.Name, nameWidth), Style: t.SpanStyle{Foreground: theme.PrimaryText, Bold: true}},
-				{Text: val, Style: t.SpanStyle{Foreground: valFg}},
+			name := t.Text{
+				Content: hdr.Name,
+				Wrap:    t.WrapSoft,
+				Style:   t.Style{Width: t.Cells(nameWidth), ForegroundColor: theme.PrimaryText, Bold: true},
 			}
-			if hdr.Source != "" {
-				spans = append(spans, t.Span{Text: "  [" + string(hdr.Source) + "]", Style: t.SpanStyle{Foreground: headerSourceColor(theme, hdr.Source)}})
+			value := t.Text{
+				Content: val,
+				Wrap:    t.WrapSoft,
+				Style:   t.Style{Width: t.Flex(1), ForegroundColor: valFg},
 			}
-			rows = append(rows, t.Text{Spans: spans, Wrap: t.WrapSoft, Style: t.Style{Width: t.Flex(1)}})
+			source := t.Text{
+				Content:   string(hdr.Source),
+				TextAlign: t.TextAlignRight,
+				Style:     t.Style{Width: t.Cells(sourceWidth), ForegroundColor: headerSourceColor(theme, hdr.Source)},
+			}
+			if stacked {
+				name.Style.Width = t.Flex(1)
+				value.Style.Padding = t.EdgeInsets{Left: gap}
+				rows = append(rows,
+					t.Row{Style: t.Style{Width: t.Flex(1)}, Spacing: gap, Children: []t.Widget{name, source}},
+					value,
+				)
+				continue
+			}
+			rows = append(rows, t.Row{
+				Style:    t.Style{Width: t.Flex(1)},
+				Spacing:  gap,
+				Children: []t.Widget{name, value, source},
+			})
 		}
 	}
 
@@ -637,29 +690,33 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 		ScrollbarFadeDelay:  scrollbarFadeDelay,
 		ScrollbarTrackColor: t.RGBA(0, 0, 0, 0),
 		Style:               t.Style{Width: t.Flex(1), Height: t.Flex(1)},
-		Child:               t.Column{Style: t.Style{Width: t.Flex(1), Padding: inset}, Children: rows},
+		Child:               t.Column{Style: t.Style{Width: t.Flex(1), Padding: traceDetailInset}, Children: rows},
 	}
 
 	// Bottom status / action bar.
 	var hints []string
-	if d.multiHop && d.narrow {
-		hints = append(hints, "esc Back to hops")
-	} else if d.failed {
-		hints = append(hints, "esc Back to error")
+	compact := detailWidth > 0 && detailWidth < 60
+	if (d.multiHop && d.narrow) || d.failed {
+		hints = append(hints, "esc Back")
 	}
-	hints = append(hints, "y Copy URL", "h Copy headers")
+	if compact {
+		hints = append(hints, "y URL", "h Headers")
+	} else {
+		hints = append(hints, "y Copy URL", "h Copy headers")
+	}
 	barChildren := []t.Widget{
-		t.Text{Content: strings.Join(hints, " · "), Style: t.Style{Width: t.Flex(1), ForegroundColor: theme.TextMuted}},
+		traceElide{t.Text{Spans: []t.Span{{Text: strings.Join(hints, " · "), Style: t.SpanStyle{Foreground: theme.TextMuted}}}, Style: t.Style{Width: t.Flex(1)}}},
 	}
 	if hasSecrets {
-		label := "ctrl+r Reveal secrets"
-		fg := theme.AccentText
+		label, fg := "Reveal", theme.AccentText
 		if reveal {
-			label = "ctrl+r Hide secrets"
-			fg = theme.WarningText
+			label, fg = "Hide", theme.WarningText
+		}
+		if !compact {
+			label += " secrets"
 		}
 		barChildren = append(barChildren, t.Text{
-			Content: label,
+			Content: "ctrl+r " + label,
 			Style:   t.Style{ForegroundColor: fg},
 			Click:   func(t.MouseEvent) { state.revealSecrets.Set(!state.revealSecrets.Peek()) },
 		})
@@ -669,9 +726,12 @@ func (d traceHopDetail) Build(ctx t.BuildContext) t.Widget {
 		Spacing:  2,
 		Children: barChildren,
 	}
-	return t.Column{
-		Style:    t.Style{Width: t.Flex(1), Height: t.Flex(1)},
-		Children: []t.Widget{scroll, bar},
+	return traceDetailLayout{
+		state: state,
+		Column: t.Column{
+			Style:    t.Style{Width: t.Flex(1), Height: t.Flex(1)},
+			Children: []t.Widget{scroll, bar},
+		},
 	}
 }
 
@@ -682,6 +742,7 @@ func traceSectionHeading(theme t.ThemeData, title, subtitle string) t.Widget {
 	}
 	return t.Text{
 		Spans: spans,
+		Wrap:  t.WrapSoft,
 		Style: t.Style{Width: t.Flex(1), Margin: t.EdgeInsets{Top: 1}},
 	}
 }
@@ -721,7 +782,7 @@ func traceBodySection(theme t.ThemeData, body *model.WireBody, isGRPC, prettify 
 		})
 	case model.BodyMultipart:
 		if body.Boundary != "" {
-			rows = append(rows, t.Text{Content: "boundary=" + body.Boundary, Style: t.Style{ForegroundColor: theme.TextMuted}})
+			rows = append(rows, t.Text{Content: "boundary=" + body.Boundary, Wrap: t.WrapSoft, Style: t.Style{Width: t.Flex(1), ForegroundColor: theme.TextMuted}})
 		}
 		for _, p := range body.Parts {
 			meta := []string{model.FormatBytes(int(p.Size))}
@@ -775,7 +836,21 @@ func traceBodySection(theme t.ThemeData, body *model.WireBody, isGRPC, prettify 
 	return rows
 }
 
-func traceWaterfallRows(theme t.ThemeData, events []model.TraceEvent, barWidth int) []t.Widget {
+// traceWaterfallRows lays the stages out in width cells: bars as wide as fit,
+// and none at all rather than clipped durations. A width of 0 is unknown.
+func traceWaterfallRows(theme t.ThemeData, events []model.TraceEvent, width int) []t.Widget {
+	stageWidth, labelWidth, barWidth := 18, 10, 40
+	if width > 0 {
+		barWidth = min(barWidth, width-stageWidth-labelWidth-2)
+		if barWidth < 6 {
+			barWidth = 0
+		}
+		if width < stageWidth+labelWidth {
+			// Durations keep their width; stage names give way to them.
+			labelWidth = 8
+			stageWidth = max(6, width-labelWidth)
+		}
+	}
 	var total time.Duration
 	for _, e := range events {
 		total += e.Duration
@@ -783,10 +858,12 @@ func traceWaterfallRows(theme t.ThemeData, events []model.TraceEvent, barWidth i
 	rows := make([]t.Widget, 0, len(events)+1)
 	var offset time.Duration
 	for _, e := range events {
-		start, width := 0, 0
-		if total > 0 {
+		start, bar := 0, 0
+		if total > 0 && barWidth > 0 {
 			start = int(float64(offset) / float64(total) * float64(barWidth))
-			width = max(1, int(float64(e.Duration)/float64(total)*float64(barWidth)))
+			bar = max(1, int(float64(e.Duration)/float64(total)*float64(barWidth)))
+			// Rounding must not push the last bar past the column.
+			start = min(start, barWidth-bar)
 		}
 		color := theme.Success
 		label := model.FormatDuration(e.Duration)
@@ -796,20 +873,20 @@ func traceWaterfallRows(theme t.ThemeData, events []model.TraceEvent, barWidth i
 		case model.TraceStarted:
 			color, label = theme.Warning, "waiting"
 		case model.TraceSkipped:
-			width, label = 0, "skipped"
+			bar, label = 0, "skipped"
 		}
 		// Durations come before the bar so they stay visible in narrow panels.
 		rows = append(rows, t.Text{Spans: []t.Span{
-			{Text: padRight(e.Stage.String(), 18), Style: t.SpanStyle{Foreground: theme.Text}},
-			{Text: padLeft(label, 10) + "  ", Style: t.SpanStyle{Foreground: theme.TextMuted}},
+			{Text: padRight(ansi.Truncate(e.Stage.String(), stageWidth-1, "…"), stageWidth), Style: t.SpanStyle{Foreground: theme.Text}},
+			{Text: padLeft(label, labelWidth) + "  ", Style: t.SpanStyle{Foreground: theme.TextMuted}},
 			{Text: strings.Repeat(" ", start)},
-			{Text: strings.Repeat("━", width), Style: t.SpanStyle{Foreground: color}},
+			{Text: strings.Repeat("━", bar), Style: t.SpanStyle{Foreground: color}},
 		}})
 		offset += e.Duration
 	}
 	rows = append(rows, t.Text{Spans: []t.Span{
-		{Text: padRight("total", 18), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
-		{Text: padLeft(model.FormatDuration(total), 10), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
+		{Text: padRight("total", stageWidth), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
+		{Text: padLeft(model.FormatDuration(total), labelWidth), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
 	}})
 	return rows
 }
