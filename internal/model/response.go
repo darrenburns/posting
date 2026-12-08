@@ -134,6 +134,9 @@ type Response struct {
 	// ReceivedAt is when the response finished arriving.
 	ReceivedAt time.Time
 	Trace      []TraceEvent
+	// Wire records what actually went over the wire (resolved URL, headers,
+	// cookies, redirect hops, body summary) for the current session only.
+	Wire *WireExchange `json:"-"`
 	// URL is the final, resolved URL (after redirects and variable substitution).
 	URL    string
 	Method Method

@@ -125,6 +125,9 @@ type App struct {
 	historyScroll *t.ScrollState
 	nextHistoryID int64
 	historyStore  *historySaver
+	// sessionWire retains wire exchanges for history entries sent during this
+	// run without writing credentials or duplicate bodies to disk.
+	sessionWire map[int64]*model.WireExchange
 
 	env         *environments
 	sessionVars t.AnySignal[map[string]string]
@@ -225,6 +228,7 @@ func New(cfg Config) *App {
 		history:        t.NewAnySignal[[]model.HistoryEntry](nil),
 		historyList:    t.NewListState[model.HistoryEntry](nil),
 		historyScroll:  t.NewScrollState(),
+		sessionWire:    map[int64]*model.WireExchange{},
 		env:            &environments{source: cfg.Environments, active: t.NewAnySignal(model.Environment{}), host: cfg.HostVariables, remember: cfg.RememberEnvironment},
 		sessionVars:    t.NewAnySignal(map[string]string{}),
 		sessions:       t.NewAnySignal[[]*Session](nil),
@@ -670,6 +674,8 @@ func (a *App) start(s *Session, stream *client.Stream) {
 		s.Cancel()
 		s.err.Set(err)
 		s.trace.Set(nil)
+		s.wire.Set(nil)
+		s.traceState.reset()
 		s.phase.Set(exchangeFailed)
 		a.notify(err.Error(), toastWarning)
 		return

@@ -120,10 +120,12 @@ type Session struct {
 	traceScroll   *t.ScrollState
 
 	// Exchange state.
-	phase    t.Signal[exchangePhase]
-	err      t.AnySignal[error]
-	trace    t.AnySignal[[]model.TraceEvent]
-	response t.AnySignal[*model.Response]
+	phase      t.Signal[exchangePhase]
+	err        t.AnySignal[error]
+	trace      t.AnySignal[[]model.TraceEvent]
+	wire       t.AnySignal[*model.WireExchange]
+	traceState *traceInspector
+	response   t.AnySignal[*model.Response]
 	// sent is the request the shown response answers, and responseStatus
 	// how the response reads for it (see model.StatusOf). The status is read
 	// once, when the response is shown, since a GraphQL status parses the
@@ -229,6 +231,8 @@ func newSession(id int, req model.Request) *Session {
 		streaming:              t.NewSignal(streamNone),
 		err:                    t.NewAnySignal[error](nil),
 		trace:                  t.NewAnySignal[[]model.TraceEvent](nil),
+		wire:                   t.NewAnySignal[*model.WireExchange](nil),
+		traceState:             newTraceInspector(),
 		response:               t.NewAnySignal[*model.Response](nil),
 		fromHistory:            t.NewAnySignal[*model.HistoryEntry](nil),
 		messages:               newMessageLog(),
@@ -608,6 +612,8 @@ func (s *Session) Send(sender client.Sender, call client.Call, onDone func(model
 	s.phase.Set(exchangeSending)
 	s.err.Set(nil)
 	s.trace.Set(nil)
+	s.wire.Set(nil)
+	s.traceState.reset()
 	s.uploadProgress.Set(uploadProgress{})
 	s.oauth.status.Set("")
 	s.spinner.Start()
@@ -691,7 +697,10 @@ func (s *Session) Send(sender client.Sender, call client.Call, onDone func(model
 			case err != nil && cancelled:
 				s.phase.Set(exchangeCancelled)
 			case err != nil:
+				wire := client.WireOfError(err)
 				s.err.Set(err)
+				s.wire.Set(wire)
+				s.traceState.update(wire, true)
 				s.phase.Set(exchangeFailed)
 			default:
 				s.sent = req
@@ -768,6 +777,10 @@ func (s *Session) showLive(req model.Request, resp *model.Response) {
 		return
 	}
 	s.response.Set(resp)
+	if resp.Wire != nil {
+		s.wire.Set(resp.Wire)
+		s.traceState.update(resp.Wire, false)
+	}
 	if len(resp.Events) > 0 {
 		s.messages.update(s, resp.Events, false)
 	} else {
@@ -788,10 +801,14 @@ func (s *Session) showResponse(resp *model.Response, entry *model.HistoryEntry) 
 	s.fromHistory.Set(entry)
 	s.prepareImagePreview(resp)
 	if resp == nil {
+		s.wire.Set(nil)
+		s.traceState.reset()
 		s.setResponseJSON(nil)
 		return
 	}
 	s.trace.Set(resp.Trace)
+	s.wire.Set(resp.Wire)
+	s.traceState.update(resp.Wire, true)
 	if len(resp.Events) > 0 {
 		keep := s.live && s.phase.Peek() == exchangeSending && entry == nil
 		s.messages.update(s, resp.Events, !keep)

@@ -180,6 +180,16 @@ func (a *App) paletteItems() []t.CommandPaletteItem {
 func (a *App) responseCommands() []t.CommandPaletteItem {
 	var items []t.CommandPaletteItem
 	s := a.current()
+	if s != nil && s.phase.Peek() == exchangeFailed && s.wire.Peek() != nil {
+		items = append(items, t.CommandPaletteItem{
+			Label:       "Inspect failed request trace",
+			Description: "View the resolved request and hops recorded before failure",
+			Action: a.run(func() {
+				s.traceState.failedInspect.Set(true)
+				t.RequestFocus(s.traceFocusID())
+			}),
+		})
+	}
 	if s != nil && s.responseImage.Peek() != nil {
 		items = append(items,
 			t.CommandPaletteItem{Label: "Toggle image preview", Hint: "f2", Action: a.run(s.toggleImagePreview)},

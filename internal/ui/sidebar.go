@@ -426,7 +426,15 @@ func (a *App) openHistory(entry model.HistoryEntry) {
 	req.File = ""
 	s := a.openPreview(req)
 	entryCopy := entry
-	s.showResponse(entry.Response, &entryCopy)
+	resp := entry.Response
+	if resp != nil && resp.Wire == nil {
+		if wire, ok := a.sessionWire[entry.ID]; ok {
+			copyResp := *resp
+			copyResp.Wire = wire
+			resp = &copyResp
+		}
+	}
+	s.showResponse(resp, &entryCopy)
 	s.phase.Set(exchangeDone)
 	s.responseTab.Set("body")
 }

@@ -8,9 +8,29 @@ package client
 
 import (
 	"context"
+	"errors"
 
 	"github.com/darrenburns/posting/v3/internal/model"
 )
+
+// ExchangeError wraps an error from a failed Send with any wire hops recorded
+// before the failure (such as a redirect loop, TLS error, or timeout).
+type ExchangeError struct {
+	Err  error
+	Wire *model.WireExchange
+}
+
+func (e *ExchangeError) Error() string { return e.Err.Error() }
+func (e *ExchangeError) Unwrap() error { return e.Err }
+
+// WireOfError returns the partial wire exchange attached to err, if any.
+func WireOfError(err error) *model.WireExchange {
+	var ex *ExchangeError
+	if errors.As(err, &ex) {
+		return ex.Wire
+	}
+	return nil
+}
 
 // Call is everything a Sender needs to perform one request.
 type Call struct {

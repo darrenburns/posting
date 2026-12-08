@@ -100,6 +100,14 @@ func (a *App) Close() error {
 }
 
 func (a *App) queueHistory(change historyChange, after func()) {
+	a.queueHistoryWithEntries(change, func([]model.HistoryEntry) {
+		if after != nil {
+			after()
+		}
+	})
+}
+
+func (a *App) queueHistoryWithEntries(change historyChange, after func([]model.HistoryEntry)) {
 	dispatch := a.dispatch
 	err := a.historyStore.enqueue(historyJob{
 		apply: change,
@@ -116,7 +124,7 @@ func (a *App) queueHistory(change historyChange, after func()) {
 				}
 				a.setHistory(entries)
 				if after != nil {
-					after()
+					after(entries)
 				}
 			})
 		},
@@ -127,12 +135,30 @@ func (a *App) queueHistory(change historyChange, after func()) {
 }
 
 func (a *App) appendHistory(entry model.HistoryEntry) {
+	var wire *model.WireExchange
+	if entry.Response != nil {
+		wire = entry.Response.Wire
+	}
 	if a.historyStore != nil {
-		a.queueHistory(func(store HistoryStore) ([]model.HistoryEntry, error) { return store.Append(entry) }, nil)
+		sentAt := entry.SentAt
+		a.queueHistoryWithEntries(func(store HistoryStore) ([]model.HistoryEntry, error) { return store.Append(entry) }, func(entries []model.HistoryEntry) {
+			if wire == nil {
+				return
+			}
+			for _, e := range entries {
+				if e.SentAt.Equal(sentAt) {
+					a.sessionWire[e.ID] = wire
+					return
+				}
+			}
+		})
 		return
 	}
 	a.nextHistoryID++
 	entry.ID = a.nextHistoryID
+	if wire != nil {
+		a.sessionWire[entry.ID] = wire
+	}
 	a.setHistory(append([]model.HistoryEntry{entry}, a.history.Peek()...))
 }
 
@@ -145,6 +171,11 @@ func (a *App) setHistory(entries []model.HistoryEntry) {
 	indices := make(map[int64]int, len(entries))
 	for i, entry := range entries {
 		indices[entry.ID] = i
+	}
+	for id := range a.sessionWire {
+		if _, ok := indices[id]; !ok {
+			delete(a.sessionWire, id)
+		}
 	}
 	remap := func(i int) (int, bool) {
 		if i < 0 || i >= len(old) {

@@ -26,7 +26,8 @@ const maxSSEEventBytes = 1 << 20
 // receiveSSE retains the decoded wire body for export and completed events
 // for inspection. Stopping keeps both; reconnecting is always a new send, so
 // a POST is never replayed automatically.
-func receiveSSE(ctx context.Context, call Call, resp *http.Response, trace *tracer, started time.Time, timeout float64) *model.Response {
+func receiveSSE(ctx context.Context, call Call, resp *http.Response, wireRT *wireRoundTripper, started time.Time, timeout float64) *model.Response {
+	trace := wireRT.lastTracer()
 	out := model.Response{
 		StatusCode: resp.StatusCode, Reason: reason(resp), Proto: resp.Proto,
 		Headers: headers(resp.Header), Cookies: cookies(resp.Cookies()),
@@ -35,10 +36,12 @@ func receiveSSE(ctx context.Context, call Call, resp *http.Response, trace *trac
 	}
 	report := func() {
 		if call.OnUpdate != nil {
+			wireRT.syncFinal()
 			snapshot := out
 			snapshot.Events = slices.Clip(out.Events)
 			snapshot.Elapsed = time.Since(started)
 			snapshot.Trace = trace.events()
+			snapshot.Wire = wireRT.exchange()
 			call.OnUpdate(&snapshot)
 		}
 	}
@@ -104,7 +107,8 @@ func receiveSSE(ctx context.Context, call Call, resp *http.Response, trace *trac
 	trace.start(model.TraceClosed)
 	resp.Body.Close()
 	trace.complete(model.TraceClosed)
-	out.Elapsed, out.ReceivedAt, out.Trace = time.Since(started), time.Now(), trace.events()
+	wireRT.syncFinal()
+	out.Elapsed, out.ReceivedAt, out.Trace, out.Wire = time.Since(started), time.Now(), trace.events(), wireRT.exchange()
 	return &out
 }
 
