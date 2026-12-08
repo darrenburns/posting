@@ -325,7 +325,7 @@ func (c sessionChip) Build(ctx t.BuildContext) t.Widget {
 			ID:      dragID + "-close",
 			Content: c.closer(),
 			Style:   t.Style{ForegroundColor: closeFG, BackgroundColor: bg},
-			Click:   func(t.MouseEvent) { c.app.closeSession(id) },
+			Click:   func(t.MouseEvent) { c.app.requestCloseSession(id) },
 		})
 	} else {
 		children = append(children, t.Text{ID: dragID + "-close", Content: c.closer(), Style: t.Style{BackgroundColor: bg}})

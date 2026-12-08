@@ -85,14 +85,31 @@ A dot (`●`) marks a tab with unsaved changes, and `…` marks a tab whose requ
 | ++alt+right++ / ++alt+left++ | Go to the next / previous tab |
 | ++alt+down++ | Search your open tabs by name |
 | ++alt+w++ | Close the current tab |
+| ++ctrl+shift+t++ | Reopen the tab you closed last |
 
 You can also click a tab to switch to it, click its `✕` to close it, click `+` for a new tab, or
 click `▾` to search your tabs. When there are more tabs than fit, scroll the strip with the mouse
 wheel, or click the `‹` and `›` arrows at its ends.
 
-!!! warning
+### Closing tabs with unsaved changes
 
-    Closing a tab doesn't ask for confirmation, even if it has unsaved changes.
+Closing a tab with unsaved changes asks what to do with them first: ++s++ saves the request and
+closes the tab, ++d++ discards the changes, and ++escape++ keeps the tab open. Saving a request
+that isn't in the collection yet opens the Save dialog; cancelling it keeps the tab open. A tab
+is only unsaved while it differs from what was last saved, so undoing your edits is enough to
+close it without being asked.
+
+Posting asks in the same way before disconnecting a WebSocket, gRPC stream or live event stream
+that is still running in the tab, and before quitting (with ++ctrl+c++ or **Quit Posting** in the
+command palette) while any tab has unsaved changes or a running stream. When quitting, **Save all**
+saves every changed request, asking for a name for each new one in turn. Pressing ++ctrl+c++
+again at the prompt quits without saving.
+
+A closed tab isn't gone: ++ctrl+shift+t++, or **Reopen closed tab** in the command palette, brings
+back the last tab you closed, with its unsaved changes and its response. Posting remembers the
+last 20 closed tabs until you quit.
+
+To change when Posting asks, see the `tabs` options in [Configuration](./configuration.md).
 
 Each tab sends its own requests. You can send a slow request, move to another tab, and carry on
 working: when the response arrives it's kept in its tab, and Posting doesn't pull you away from what
@@ -159,4 +176,5 @@ Press ++f1++ at any time to see the keyboard shortcuts, including any you've cha
 
 ## Quitting
 
-Press ++ctrl+c++, or choose **Quit Posting** from the command palette.
+Press ++ctrl+c++, or choose **Quit Posting** from the command palette. If any tab has unsaved changes
+or a running stream, Posting [asks first](#closing-tabs-with-unsaved-changes).

@@ -45,8 +45,12 @@ func (a *App) importCurl(command string) bool {
 	}
 	current := s.Snapshot()
 	req.Name, req.Description, req.File, req.Scripts = current.Name, current.Description, current.File, current.Scripts
+	req.VariableScope, req.Captures = current.VariableScope, current.Captures
+	baseline := s.baseline
 	s.Load(req)
-	s.markEdited()
+	s.baseline = baseline
+	s.recomputeDirty()
+	s.preview.Set(false)
 	a.notify("Imported curl command", toastSuccess)
 	return true
 }

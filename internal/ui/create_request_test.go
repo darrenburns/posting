@@ -38,7 +38,7 @@ func TestNewRequestPreservesUnloadedFiles(t *testing.T) {
 				req.Name, req.URL = "Existing", "https://new.example"
 				h.app.openRequest(req)
 				s := h.app.current()
-				s.touch()
+				s.markEdited()
 				switch action {
 				case "remote":
 					if _, err := h.call(remote.Request{Command: remote.CommandSave, File: "existing"}); err == nil {

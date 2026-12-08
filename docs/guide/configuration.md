@@ -159,6 +159,9 @@ Each can also be set with the environment variable shown in brackets.
 | `focus.on_startup` (`POSTING_FOCUS__ON_STARTUP`) | `url`, `method`, `collection` (Default: `url`) | What to focus when Posting starts. |
 | `focus.on_response` (`POSTING_FOCUS__ON_RESPONSE`) | `body`, `tabs` (Default: unset) | Move focus to the response body, or the response tabs, when a response arrives. |
 | `focus.on_request_open` (`POSTING_FOCUS__ON_REQUEST_OPEN`) | `url`, `method`, `headers`, `body`, `path`, `query`, `info` (Default: unset) | What to focus when you open a request from the collection. |
+| `tabs.confirm_close` (`POSTING_TABS__CONFIRM_CLOSE`) | `always`, `collection`, `never` (Default: `always`) | When closing a request tab with unsaved changes asks whether to save them. `collection` asks only for requests saved in the collection, so unsaved scratch tabs close straight away. See [Closing tabs with unsaved changes](./navigation.md#closing-tabs-with-unsaved-changes). |
+| `tabs.confirm_quit` (`POSTING_TABS__CONFIRM_QUIT`) | `true`, `false` (Default: `true`) | Ask before quitting while tabs have unsaved changes or running streams. Which unsaved tabs count follows `tabs.confirm_close`, and streams follow `tabs.confirm_active_streams`. |
+| `tabs.confirm_active_streams` (`POSTING_TABS__CONFIRM_ACTIVE_STREAMS`) | `true`, `false` (Default: `true`) | Ask before closing a tab, or quitting, while a WebSocket, gRPC stream or live event stream is still running. |
 | `editor` (`POSTING_EDITOR`) | A command (Default: `$EDITOR`) | The editor to open text in. See [External Tools](./external_tools.md). |
 | `pager` (`POSTING_PAGER`) | A command (Default: `$PAGER`) | The pager to view text in. |
 | `pager_json` (`POSTING_PAGER_JSON`) | A command (Default: unset) | The pager to view JSON in, instead of `pager`. |

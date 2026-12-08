@@ -107,6 +107,9 @@ func (s tabStrip) selectKey(key string) {
 		return
 	}
 	s.reveal(key)
+	if key == s.Active {
+		return
+	}
 	if s.OnChange != nil {
 		s.OnChange(key)
 	}

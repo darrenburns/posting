@@ -103,6 +103,10 @@ type Session struct {
 	title t.Signal[string]
 	// dirty is true when the request differs from what was last loaded/saved.
 	dirty t.Signal[bool]
+	// baseline is the canonical request state last loaded or saved. Nil means
+	// the tab has no saved/loaded baseline (e.g. its backing file was deleted),
+	// so it stays dirty until saved.
+	baseline *model.Request
 	// preview marks the preview tab: the one tab that requests opened from
 	// the sidebar load into, replacing each other, until the user commits to
 	// it by editing, sending or saving it or asking to keep it (see
@@ -401,7 +405,7 @@ func (s *Session) Load(req model.Request) {
 	s.proxy.SetText(req.Options.ProxyURL)
 	s.timeout.SetText(strconv.FormatFloat(req.Options.TimeoutSeconds, 'f', -1, 64))
 	s.title.Set(req.DisplayName())
-	s.dirty.Set(false)
+	s.recordBaseline()
 	// Show a newly loaded body from its start. (Unfocused inputs already
 	// show the start of their text.)
 	s.body.ClearSelection()
@@ -426,17 +430,35 @@ func (s *Session) setKind(id model.KindID) {
 	s.requestTab.Set(s.requestTabList()[0].key)
 }
 
-// touch marks the session as edited and refreshes its title.
+// touch refreshes dirty state against the baseline and updates the tab title.
 func (s *Session) touch() {
 	if s.syncing {
 		return
 	}
-	s.markEdited()
+	s.recomputeDirty()
 	titled := model.Request{Name: strings.TrimSpace(s.name.GetText()), URL: s.url.GetText()}
 	if e := s.payloads[s.kind.Peek()]; e != nil {
 		titled.Payload = e.payload()
 	}
 	s.title.Set(titled.DisplayName())
+}
+
+// recordBaseline records the session's current edited state as clean.
+func (s *Session) recordBaseline() {
+	b := s.Snapshot()
+	s.baseline = &b
+	s.dirty.Set(false)
+}
+
+// recomputeDirty updates dirty by comparing the current request against baseline.
+// An edited tab stops being the preview so opening another request can't replace it.
+func (s *Session) recomputeDirty() bool {
+	dirty := s.baseline == nil || !requestsEqual(*s.baseline, s.Snapshot())
+	s.dirty.Set(dirty)
+	if dirty {
+		s.preview.Set(false)
+	}
+	return dirty
 }
 
 // savedAs records that the request was saved as req: under its name,
@@ -448,16 +470,118 @@ func (s *Session) savedAs(req model.Request) {
 	s.file.Set(req.File)
 	s.syncing = false
 	s.title.Set(req.DisplayName())
-	s.dirty.Set(false)
+	s.recordBaseline()
 	s.preview.Set(false)
 }
 
-// markEdited records that the request has unsaved changes. An edited tab is
-// kept: it stops being the preview, so opening another request can't replace
-// it and lose the changes.
+// markEdited forces the session dirty without a clean baseline (for example
+// when its file on disk is deleted). An edited tab stops being the preview.
 func (s *Session) markEdited() {
+	s.baseline = nil
 	s.dirty.Set(true)
 	s.preview.Set(false)
+}
+
+// requestsEqual reports whether two normalized snapshots represent the same
+// request state. File is ignored; query-bearing URLs compare their base+fragment
+// since enabled parameters live in Query.
+func requestsEqual(a, b model.Request) bool {
+	if a.Name != b.Name || a.Description != b.Description || a.Method != b.Method {
+		return false
+	}
+	if comparableURL(a) != comparableURL(b) {
+		return false
+	}
+	if !slices.Equal(a.Headers, b.Headers) || !slices.Equal(a.Query, b.Query) || !slices.Equal(a.PathParams, b.PathParams) {
+		return false
+	}
+	if !bodiesEqual(a.Body, b.Body) || !authEqual(a.Auth, b.Auth) {
+		return false
+	}
+	if a.Options != b.Options || a.Scripts != b.Scripts || !maps.Equal(a.Captures, b.Captures) {
+		return false
+	}
+	if !variableScopesEqual(a.VariableScope, b.VariableScope) {
+		return false
+	}
+	return payloadsEqual(a.Payload, b.Payload)
+}
+
+func comparableURL(r model.Request) string {
+	if len(r.Query) == 0 {
+		return r.URL
+	}
+	base, fragment, hasFragment := strings.Cut(r.URL, "#")
+	base, _, _ = strings.Cut(base, "?")
+	if hasFragment {
+		return base + "#" + fragment
+	}
+	return base
+}
+
+func bodiesEqual(a, b model.Body) bool {
+	if a.Type != b.Type || a.Raw != b.Raw {
+		return false
+	}
+	switch a.Type {
+	case model.BodyRaw:
+		return a.ContentType == b.ContentType
+	case model.BodyForm:
+		return slices.Equal(a.Form, b.Form)
+	case model.BodyMultipart:
+		return slices.Equal(a.Multipart, b.Multipart)
+	case model.BodyFile:
+		return a.File == b.File && a.ContentType == b.ContentType
+	default:
+		return true
+	}
+}
+
+func authEqual(a, b model.Auth) bool {
+	if a.Type != b.Type {
+		return false
+	}
+	switch a.Type {
+	case model.AuthBasic, model.AuthDigest:
+		return a.Username == b.Username && a.Password == b.Password
+	case model.AuthBearer:
+		return a.Token == b.Token
+	case model.AuthOAuth2:
+		return a.OAuth2 == b.OAuth2
+	default:
+		return true
+	}
+}
+
+func payloadsEqual(a, b model.Payload) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	switch pa := a.(type) {
+	case model.GraphQL:
+		pb, ok := b.(model.GraphQL)
+		return ok && pa == pb
+	case model.WebSocket:
+		pb, ok := b.(model.WebSocket)
+		return ok && pa == pb
+	case model.GRPC:
+		pb, ok := b.(model.GRPC)
+		return ok && pa.Method == pb.Method && pa.Message == pb.Message && pa.Authority == pb.Authority &&
+			slices.Equal(pa.Protos.Files, pb.Protos.Files) && slices.Equal(pa.Protos.ImportPaths, pb.Protos.ImportPaths)
+	default:
+		return false
+	}
+}
+
+func variableScopesEqual(a, b *model.VariableScope) bool {
+	var av, bv map[string]string
+	if a != nil {
+		av = a.Variables
+	}
+	if b != nil {
+		bv = b.Variables
+	}
+	return maps.Equal(av, bv)
 }
 
 // urlEdited keeps the query and path parameter tables in step with the URL.

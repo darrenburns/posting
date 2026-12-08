@@ -33,6 +33,7 @@ their name to say what they'll do, like **Layout: side by side** and **Layout: s
 | New request tab | ++ctrl+n++ | Open a new, empty request |
 | Save request | ++ctrl+s++ | Save the request to the collection |
 | Close request tab | ++alt+w++ | Close the current tab |
+| Reopen closed tab | ++ctrl+shift+t++ | Bring back the tab you closed last (only shown once you've closed one) |
 | Keep tab open | | Keep the [preview tab](./navigation.md#preview-tabs) open when you open another request (only shown for the preview tab) |
 | Search requests… | ++ctrl+g++ | Search the collection |
 | Go to open tab… | ++alt+down++ | Search your open tabs |

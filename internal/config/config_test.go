@@ -142,3 +142,33 @@ func TestLoadPreservesBooleanLookingStrings(t *testing.T) {
 		})
 	}
 }
+
+func TestTabsSettings(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(file, []byte("tabs:\n  confirm_close: collection\n  confirm_quit: false\n  confirm_active_streams: false\n"), 0o644)
+	s, warnings := load(file, nil)
+	if len(warnings) != 0 {
+		t.Fatalf("warnings: %v", warnings)
+	}
+	if s.Tabs.ConfirmClose != "collection" || s.Tabs.ConfirmQuit || s.Tabs.ConfirmActiveStreams {
+		t.Fatalf("tabs = %+v", s.Tabs)
+	}
+
+	s, warnings = load(file, []string{
+		"POSTING_TABS__CONFIRM_CLOSE=never",
+		"POSTING_TABS__CONFIRM_QUIT=true",
+		"POSTING_TABS__CONFIRM_ACTIVE_STREAMS=1",
+	})
+	if len(warnings) != 0 {
+		t.Fatalf("env warnings: %v", warnings)
+	}
+	if s.Tabs.ConfirmClose != "never" || !s.Tabs.ConfirmQuit || !s.Tabs.ConfirmActiveStreams {
+		t.Fatalf("env tabs = %+v", s.Tabs)
+	}
+
+	os.WriteFile(file, []byte("tabs:\n  confirm_close: bogus\n"), 0o644)
+	s, warnings = load(file, nil)
+	if s.Tabs.ConfirmClose != "always" || len(warnings) != 1 {
+		t.Fatalf("invalid confirm_close: tabs=%+v warnings=%v", s.Tabs, warnings)
+	}
+}

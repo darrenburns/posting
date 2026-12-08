@@ -74,7 +74,7 @@ func TestFailedSaveKeepsTheTabDirty(tt *testing.T) {
 	app := storeApp(store)
 	app.openRequest(sampleRequest(tt, "List users"))
 	s := app.current()
-	s.touch()
+	s.markEdited()
 	app.saveRequest()
 	if !s.dirty.Peek() {
 		tt.Fatal("a failed save must leave the tab dirty")

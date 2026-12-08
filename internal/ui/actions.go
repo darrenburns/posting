@@ -30,7 +30,8 @@ func (a *App) actions() []action {
 		{id: "save-request", keys: []string{"ctrl+s"}, name: "Save", help: "Save the request to the collection", run: a.saveRequest},
 		{id: "new-request", keys: []string{"ctrl+n"}, name: "New tab", help: "Open a new request tab", run: a.newTab},
 		{id: "commands", keys: []string{"ctrl+p"}, name: "Commands", help: "Command palette", run: a.openPalette},
-		{id: "close-tab", keys: []string{"alt+w"}, name: "Close tab", help: "Close the request tab", hidden: true, run: func() { a.closeSession(a.active.Peek()) }},
+		{id: "close-tab", keys: []string{"alt+w"}, name: "Close tab", help: "Close the request tab", hidden: true, run: func() { a.requestCloseSession(a.active.Peek()) }},
+		{id: "reopen-tab", keys: []string{"ctrl+shift+t"}, name: "Reopen tab", help: "Reopen the last closed request tab", hidden: true, run: a.reopenClosedTab},
 		// Unbound by default: editing, sending or saving a preview tab keeps
 		// it too. The keymap can give it a key.
 		{id: "keep-tab", name: "Keep tab", help: "Keep the preview tab open", hidden: true, run: func() { a.keepSession(a.active.Peek()) }},
