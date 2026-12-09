@@ -542,6 +542,70 @@ func TestTabsConfirmSettings(tt *testing.T) {
 	if quitCount != 1 || app.overlay.Peek() != "" {
 		tt.Fatalf("confirm_quit=false: quit=%d overlay=%q", quitCount, app.overlay.Peek())
 	}
+
+	// confirm_active_streams: false closes clean streaming tabs without prompting.
+	sApp, s, updates := streamApp(tt)
+	tt.Cleanup(s.Stop)
+	sApp.settings.Tabs.ConfirmActiveStreams = false
+	sApp.toggleStream()
+	drainUntil(tt, updates, func() bool { return s.streaming.Peek() == streamOpen && bodyHas(s, "hi") })
+	sApp.requestCloseSession(s.id)
+	if sApp.overlay.Peek() != "" || s.phase.Peek() != exchangeCancelled {
+		tt.Fatalf("confirm_active_streams=false should close without prompt: overlay=%q phase=%v", sApp.overlay.Peek(), s.phase.Peek())
+	}
+}
+
+func TestReopenClosedTabEdgeCases(tt *testing.T) {
+	store := &recordingStore{}
+	app := storeApp(store)
+
+	// Reopening a closed tab whose file was deleted opens it detached and dirty.
+	req := sampleRequest(tt, "Get user")
+	app.openRequest(req)
+	app.keepSession(app.active.Peek())
+	app.closeSession(app.active.Peek())
+	app.deleteRequests([]string{req.File})
+	app.reopenClosedTab()
+	if s := app.current(); s.file.Peek() != "" || !s.dirty.Peek() || s.title.Peek() != "Get user" {
+		tt.Fatalf("reopened deleted file: file=%q dirty=%v title=%q", s.file.Peek(), s.dirty.Peek(), s.title.Peek())
+	}
+
+	// Reopening a closed dirty tab when the same file is already open and edited
+	// reopens it detached so neither set of edits is lost.
+	app.openRequest(sampleRequest(tt, "List users"))
+	first := app.current()
+	first.url.SetText("https://first-edit.test")
+	first.urlEdited()
+	app.closeSession(first.id)
+
+	app.openRequest(sampleRequest(tt, "List users"))
+	second := app.current()
+	second.url.SetText("https://second-edit.test")
+	second.urlEdited()
+
+	app.reopenClosedTab()
+	reopened := app.current()
+	if reopened == second || reopened.file.Peek() != "" || !reopened.dirty.Peek() || reopened.url.GetText() != "https://first-edit.test" {
+		tt.Fatalf("conflicting dirty reopen: same=%v file=%q dirty=%v url=%q", reopened == second, reopened.file.Peek(), reopened.dirty.Peek(), reopened.url.GetText())
+	}
+	if second.url.GetText() != "https://second-edit.test" || second.file.Peek() != "users/list-users.posting.yaml" {
+		tt.Fatalf("existing dirty tab was overwritten: url=%q file=%q", second.url.GetText(), second.file.Peek())
+	}
+}
+
+func TestImportCurlPreservesSavedBaseline(tt *testing.T) {
+	app := testApp()
+	app.openRequest(sampleRequest(tt, "Get user"))
+	s := app.current()
+	origURL := s.url.GetText()
+
+	app.importCurl("curl https://imported.test/other")
+	if !s.dirty.Peek() || s.file.Peek() != "users/get-user.posting.yaml" {
+		tt.Fatalf("curl import over saved request: dirty=%v file=%q", s.dirty.Peek(), s.file.Peek())
+	}
+	if s.baseline == nil || s.baseline.URL != origURL {
+		tt.Fatalf("curl import should keep saved baseline URL %q, got %+v", origURL, s.baseline)
+	}
 }
 
 // Terma exits on ctrl+c without asking, so Run starts the UI again with the
