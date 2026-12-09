@@ -144,6 +144,8 @@ type Session struct {
 	responseBodyScroll         *t.ScrollState
 	responseBodyViewportHeight int
 	responseBodyViewportCursor int
+	responseBodyHighlights     bodyHighlightCache
+	responseBodyLines          bodyLineIndex
 	responseSearch             *t.TextInputState
 	responseSearchOpen         t.Signal[bool]
 	responseImage              t.AnySignal[*imagePreview]
@@ -949,6 +951,8 @@ func (s *Session) showResponse(resp *model.Response, entry *model.HistoryEntry) 
 		s.responseBodyScroll.SetOffset(0)
 		s.responseBody.SelectionAnchor.Set(-1)
 		s.responseVisual.Set(false)
+		s.responseBodyHighlights.reset()
+		s.responseBodyLines.reset()
 	}
 	s.responseHeaders.SetRows(resp.Headers)
 	s.responseHeaders.ClearSelection()

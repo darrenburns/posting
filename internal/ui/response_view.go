@@ -348,11 +348,11 @@ func (b responseBody) Build(ctx t.BuildContext) t.Widget {
 	contentType := resp.ContentType()
 	language := responseLanguage(contentType, resp.Body, s.responseJSON.Get() != nil)
 	copyBody := func() { b.app.notify(s.copyBody(), toastSuccess) }
-	highlighter := b.app.bodyHighlighter(theme, language, false)
-	if isFocusedID(ctx, "resp-body") {
-		highlighter = withBracketMatch(highlighter, s.responseBody)
-	}
-	highlighter = s.withBodyVisualSelection(highlighter, theme.Selection)
+	highlighter := s.responseBodyHighlighter(
+		b.app.bodyHighlighter(theme, language, false),
+		isFocusedID(ctx, "resp-body"),
+		theme.Selection,
+	)
 	area := t.TextArea{
 		ID:            "resp-body",
 		State:         s.responseBody,
@@ -433,12 +433,7 @@ func (r responseBodyStatus) Build(ctx t.BuildContext) t.Widget {
 	if r.session.responseVisual.Get() {
 		children = append(children, t.Text{Content: " VISUAL ", Style: t.Style{ForegroundColor: theme.TextOnAccent, BackgroundColor: theme.Accent, Bold: true}})
 	}
-	lines := 1
-	for _, g := range graphemes {
-		if g == "\n" {
-			lines++
-		}
-	}
+	lines := r.session.responseBodyLines.lineCount(graphemes)
 	children = append(children,
 		t.Text{
 			Spans: []t.Span{
@@ -450,7 +445,7 @@ func (r responseBodyStatus) Build(ctx t.BuildContext) t.Widget {
 	)
 	// The cursor is only drawn while the body has focus.
 	if isFocusedID(ctx, "resp-body") {
-		children = append(children, t.Text{Content: cursorPosition(graphemes, body.CursorIndex.Get()), Style: t.Style{ForegroundColor: theme.TextMuted}})
+		children = append(children, t.Text{Content: r.session.responseBodyLines.cursorPos(graphemes, body.CursorIndex.Get()), Style: t.Style{ForegroundColor: theme.TextMuted}})
 	}
 	if r.session.responseImage.Get() != nil {
 		children = append(children, t.Text{Content: "preview", Style: t.Style{ForegroundColor: theme.TextMuted}, Click: func(t.MouseEvent) { r.session.toggleImagePreview() }})
