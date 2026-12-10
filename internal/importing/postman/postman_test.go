@@ -131,7 +131,7 @@ func TestURLRepresentations(t *testing.T) {
 	}
 }
 func TestVariablesAuthAndWarnings(t *testing.T) {
-	data := []byte(`{"info":{"name":"Scopes"},"variable":[{"key":"A","value":"https://example.com"},{"key":"B","value":"{{A}}/api"},{"key":"C","value":"{{MISSING}}"},{"key":"bad-name","value":"x"}],"auth":{"type":"bearer","bearer":[{"key":"token","value":"root"}]},"event":[{}],"item":[{"name":"Folder","auth":{"type":"basic","basic":[{"key":"username","value":"{{LOCAL}}"},{"key":"password","value":"p"}]},"variable":[{"key":"LOCAL","value":"local"}],"item":[{"name":"One","request":{"url":"{{B}}/{{LOCAL}}","auth":null,"body":{"mode":"formdata"},"header":[{"key":"Dynamic","value":"{{$randomInt}} {{vault:secret}} {{bad-name}}"}]}}]},{"name":"Sibling","request":{"url":"{{A}}","auth":{"type":"apikey","apikey":[{"key":"key","value":"key"},{"key":"value","value":"secret"},{"key":"in","value":"query"}]}}}]}`)
+	data := []byte(`{"info":{"name":"Scopes"},"variable":[{"key":"A","value":"https://example.com"},{"key":"B","value":"{{A}}/api"},{"key":"C","value":"{{MISSING}}"},{"key":"bad-name","value":"x"}],"auth":{"type":"bearer","bearer":[{"key":"token","value":"root"}]},"event":[{}],"item":[{"name":"Folder","auth":{"type":"basic","basic":[{"key":"username","value":"{{LOCAL}}"},{"key":"password","value":"p"}]},"variable":[{"key":"LOCAL","value":"local"}],"item":[{"name":"One","request":{"url":"{{B}}/{{LOCAL}}","auth":null,"body":{"mode":"unknown-mode"},"header":[{"key":"Dynamic","value":"{{$randomInt}} {{$randomEmail}} {{vault:secret}} {{bad-name}}"}]}}]},{"name":"Sibling","request":{"url":"{{A}}","auth":{"type":"apikey","apikey":[{"key":"key","value":"key"},{"key":"value","value":"secret"},{"key":"in","value":"query"}]}}}]}`)
 	result, err := Parse(data)
 	if err != nil {
 		t.Fatal(err)
@@ -142,11 +142,14 @@ func TestVariablesAuthAndWarnings(t *testing.T) {
 	if result.Requests[0].URL != "${B}/local" || result.Requests[0].Auth.Username != "local" {
 		t.Fatalf("scoped auth: %#v", result.Requests[0])
 	}
+	if !strings.HasPrefix(result.Requests[0].Headers[0].Value, "${$randomInt} ") {
+		t.Fatalf("expected generated variable in header, got %q", result.Requests[0].Headers[0].Value)
+	}
 	if result.Requests[1].Query[0].Value != "secret" {
 		t.Fatal("API key missing")
 	}
 	warnings := strings.Join(result.Warnings, "\n")
-	for _, needle := range []string{"scripts", "formdata", "dynamic", "bad-name"} {
+	for _, needle := range []string{"scripts", "unknown-mode", "$randomEmail", "vault:secret", "bad-name"} {
 		if !strings.Contains(warnings, needle) {
 			t.Fatalf("warning missing %q: %s", needle, warnings)
 		}
@@ -249,5 +252,116 @@ func TestGraphQLOverGETWarns(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(result.Warnings, " "), "POST") {
 		t.Fatalf("warnings: %v", result.Warnings)
+	}
+}
+
+func TestMultipartFileOAuth2AndGenerators(t *testing.T) {
+	data := []byte(`{
+		"info": {"name": "Modern"},
+		"item": [
+			{
+				"name": "Upload",
+				"request": {
+					"method": "POST",
+					"url": "https://api.example.com/upload",
+					"header": [
+						{"key": "X-Id", "value": "{{$guid}}"},
+						{"key": "X-TS", "value": "{{$timestamp}}|{{$isoTimestamp}}"}
+					],
+					"body": {
+						"mode": "formdata",
+						"formdata": [
+							{"key": "title", "value": "{{TITLE}}", "type": "text", "contentType": "text/plain"},
+							{"key": "doc", "src": "fixtures/a.pdf", "type": "file", "contentType": "application/pdf"},
+							{"key": "batch", "src": ["one.txt", "two.txt"], "type": "file"},
+							{"key": "off", "value": "skip", "type": "text", "disabled": true}
+						]
+					},
+					"auth": {
+						"type": "oauth2",
+						"oauth2": [
+							{"key": "grant_type", "value": "authorization_code_with_pkce"},
+							{"key": "authUrl", "value": "https://id.example.com/authorize"},
+							{"key": "accessTokenUrl", "value": "https://id.example.com/token"},
+							{"key": "clientId", "value": "{{CLIENT_ID}}"},
+							{"key": "clientSecret", "value": "{{CLIENT_SECRET}}"},
+							{"key": "scope", "value": "openid profile"},
+							{"key": "redirect_uri", "value": "http://127.0.0.1:8765/oauth/callback"},
+							{"key": "client_authentication", "value": "header"}
+						]
+					}
+				}
+			},
+			{
+				"name": "WholeFile",
+				"request": {
+					"method": "PUT",
+					"url": "https://api.example.com/blob",
+					"body": {"mode": "file", "file": {"src": "fixtures/blob.bin"}},
+					"auth": {
+						"type": "oauth2",
+						"oauth2": [
+							{"key": "grant_type", "value": "client_credentials"},
+							{"key": "accessTokenUrl", "value": "https://id.example.com/token"},
+							{"key": "clientId", "value": "svc"},
+							{"key": "clientSecret", "value": "sec"},
+							{"key": "scope", "value": "write"}
+						]
+					}
+				}
+			}
+		]
+	}`)
+	result, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", result.Warnings)
+	}
+	up := result.Requests[0]
+	if up.Headers[0].Value != "${$uuid}" || up.Headers[1].Value != "${$timestamp}|${$isoTimestamp}" {
+		t.Fatalf("generated headers = %+v", up.Headers)
+	}
+	if up.Body.Type != model.BodyMultipart || len(up.Body.Multipart) != 5 {
+		t.Fatalf("multipart body = %+v", up.Body)
+	}
+	if up.Body.Multipart[0] != (model.Part{Type: model.PartText, Name: "title", Value: "${TITLE}", ContentType: "text/plain", Enabled: true}) {
+		t.Fatalf("part 0 = %+v", up.Body.Multipart[0])
+	}
+	if up.Body.Multipart[1] != (model.Part{Type: model.PartFile, Name: "doc", File: "fixtures/a.pdf", ContentType: "application/pdf", Enabled: true}) {
+		t.Fatalf("part 1 = %+v", up.Body.Multipart[1])
+	}
+	if up.Body.Multipart[2].File != "one.txt" || up.Body.Multipart[3].File != "two.txt" || up.Body.Multipart[4].Enabled {
+		t.Fatalf("parts 2..4 = %+v", up.Body.Multipart[2:])
+	}
+	wantOAuth := model.OAuth2{
+		GrantType:        "authorization_code",
+		AuthorizationURL: "https://id.example.com/authorize",
+		TokenURL:         "https://id.example.com/token",
+		ClientID:         "${CLIENT_ID}",
+		ClientSecret:     "${CLIENT_SECRET}",
+		Scope:            "openid profile",
+		RedirectURI:      "http://127.0.0.1:8765/oauth/callback",
+		ClientAuth:       "client_secret_basic",
+	}
+	if up.Auth.Type != model.AuthOAuth2 || up.Auth.OAuth2 != wantOAuth {
+		t.Fatalf("upload oauth = %+v", up.Auth)
+	}
+	blob := result.Requests[1]
+	if blob.Body.Type != model.BodyFile || blob.Body.File != "fixtures/blob.bin" {
+		t.Fatalf("file body = %+v", blob.Body)
+	}
+	if blob.Auth.Type != model.AuthOAuth2 || blob.Auth.OAuth2.GrantType != "client_credentials" || blob.Auth.OAuth2.ClientAuth != "client_secret_post" {
+		t.Fatalf("blob oauth = %+v", blob.Auth)
+	}
+	for _, req := range result.Requests {
+		raw, err := collection.MarshalRequest(req)
+		if err != nil {
+			t.Fatalf("marshal %s: %v", req.Name, err)
+		}
+		if _, err := collection.ParseRequest(raw, req.File); err != nil {
+			t.Fatalf("parse %s: %v", req.Name, err)
+		}
 	}
 }

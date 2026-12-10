@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	t "github.com/darrenburns/terma"
@@ -89,7 +88,45 @@ func (p responsePanel) Build(ctx t.BuildContext) t.Widget {
 		if err != nil {
 			message = err.Error()
 		}
-		content = emptyState{Title: "Request failed", Lines: []string{"[$Error]" + escapeMarkup(message) + "[/]", "Press [b]ctrl+j[/] to try again"}}
+		wire := s.wire.Get()
+		if wire != nil && s.traceState.failedInspect.Get() {
+			content = t.Column{
+				Style:   t.Style{Width: t.Flex(1), Height: t.Flex(1), Padding: t.EdgeInsets{Top: 1}},
+				Spacing: 1,
+				Children: []t.Widget{
+					failedTraceBanner{session: s, message: message},
+					responseTrace{app: p.app, session: s, failed: true},
+				},
+			}
+		} else if wire != nil {
+			openTrace := func() {
+				s.traceState.failedInspect.Set(true)
+				t.RequestFocus(s.traceFocusID())
+			}
+			label := "Inspect trace"
+			if len(wire.Hops) > 1 {
+				label = fmt.Sprintf("Inspect trace (%d hops)", len(wire.Hops))
+			}
+			content = t.Column{
+				Style:      t.Style{Width: t.Flex(1), Height: t.Flex(1)},
+				MainAlign:  t.MainAxisCenter,
+				CrossAlign: t.CrossAxisCenter,
+				Spacing:    1,
+				Children: []t.Widget{
+					t.Text{Content: "Request failed", TextAlign: t.TextAlignCenter, Style: t.Style{ForegroundColor: theme.Text, Bold: true, Width: t.Flex(1)}},
+					t.ParseMarkupToText("[$Error]"+escapeMarkup(message)+"[/]", theme),
+					t.ParseMarkupToText("[$TextMuted]Press [b]ctrl+j[/] to try again[/]", theme),
+					t.Button{
+						ID:      failedTraceBtnID,
+						Label:   label,
+						OnPress: openTrace,
+						Click:   func(t.MouseEvent) { openTrace() },
+					},
+				},
+			}
+		} else {
+			content = emptyState{Title: "Request failed", Lines: []string{"[$Error]" + escapeMarkup(message) + "[/]", "Press [b]ctrl+j[/] to try again"}}
+		}
 	case phase == exchangeSending && strings.HasPrefix(s.oauth.status.Get(), "Waiting for OAuth"):
 		content = t.Column{
 			Style:      t.Style{Width: t.Flex(1), Height: t.Flex(1)},
@@ -195,6 +232,10 @@ func responseTabKeys(req model.Request) []string {
 // responseTabs is the response panel's tab strip for resp, the response to
 // the request the session sent.
 func (s *Session) responseTabs(resp *model.Response) tabStrip {
+	traceBadge := ""
+	if wire := s.wire.Get(); wire != nil && len(wire.Hops) > 1 {
+		traceBadge = countBadge(len(wire.Hops))
+	}
 	tabs := map[string]struct {
 		item    tabItem
 		focusID string
@@ -204,7 +245,7 @@ func (s *Session) responseTabs(resp *model.Response) tabStrip {
 		"headers":  {tabItem{Key: "headers", Label: "Headers", Badge: countBadge(len(resp.Headers))}, "resp-headers", len(resp.Headers) == 0},
 		"cookies":  {tabItem{Key: "cookies", Label: "Cookies", Badge: countBadge(len(resp.Cookies))}, "resp-cookies", len(resp.Cookies) == 0},
 		"trailers": {tabItem{Key: "trailers", Label: "Trailers", Badge: countBadge(len(resp.Trailers))}, "resp-trailers", len(resp.Trailers) == 0},
-		"trace":    {tabItem{Key: "trace", Label: "Trace"}, "resp-trace-scroll", false},
+		"trace":    {tabItem{Key: "trace", Label: "Trace", Badge: traceBadge}, s.traceFocusID(), false},
 	}
 	if len(resp.Events) > 0 {
 		tab := tabs["body"]
@@ -264,7 +305,7 @@ func (r responseTabs) Build(ctx t.BuildContext) t.Widget {
 				"headers":  responseHeaders{app: r.app, session: s, id: "resp-headers", state: s.responseHeaders, scroll: s.responseHeadersScroll, empty: "No headers"},
 				"cookies":  responseCookies{app: r.app, session: s},
 				"trailers": responseHeaders{app: r.app, session: s, id: "resp-trailers", state: s.responseTrailers, scroll: s.responseTrailersScroll, empty: "No trailers"},
-				"trace":    responseTrace{session: s},
+				"trace":    responseTrace{app: r.app, session: s},
 			},
 		},
 	)
@@ -305,12 +346,13 @@ func (b responseBody) Build(ctx t.BuildContext) t.Widget {
 		return responseImageView{app: b.app, session: s}
 	}
 	contentType := resp.ContentType()
+	language := responseLanguage(contentType, resp.Body, s.responseJSON.Get() != nil)
 	copyBody := func() { b.app.notify(s.copyBody(), toastSuccess) }
-	highlighter := b.app.bodyHighlighter(theme, languageFor(contentType), false)
-	if isFocusedID(ctx, "resp-body") {
-		highlighter = withBracketMatch(highlighter, s.responseBody)
-	}
-	highlighter = s.withBodyVisualSelection(highlighter, theme.Selection)
+	highlighter := s.responseBodyHighlighter(
+		b.app.bodyHighlighter(theme, language, false),
+		isFocusedID(ctx, "resp-body"),
+		theme.Selection,
+	)
 	area := t.TextArea{
 		ID:            "resp-body",
 		State:         s.responseBody,
@@ -318,7 +360,7 @@ func (b responseBody) Build(ctx t.BuildContext) t.Widget {
 		Highlighter:   highlighter,
 		Style:         t.Style{Width: t.Flex(1), BackgroundColor: theme.Background, Padding: t.EdgeInsetsXY(1, 0)},
 		MouseDown:     func(t.MouseEvent) { s.responseVisual.Set(false) },
-		ExtraKeybinds: append(s.responseBodyKeybinds(copyBody, s.responseVisual.Get()), b.app.externalKeybinds(s.responseBody, languageFor(contentType), nil)...),
+		ExtraKeybinds: append(s.responseBodyKeybinds(copyBody, s.responseVisual.Get()), b.app.externalKeybinds(s.responseBody, language, nil)...),
 	}
 	if image {
 		area.ExtraKeybinds = append(area.ExtraKeybinds, t.Keybind{Key: "f2", Name: "Image preview", Action: s.toggleImagePreview})
@@ -391,12 +433,7 @@ func (r responseBodyStatus) Build(ctx t.BuildContext) t.Widget {
 	if r.session.responseVisual.Get() {
 		children = append(children, t.Text{Content: " VISUAL ", Style: t.Style{ForegroundColor: theme.TextOnAccent, BackgroundColor: theme.Accent, Bold: true}})
 	}
-	lines := 1
-	for _, g := range graphemes {
-		if g == "\n" {
-			lines++
-		}
-	}
+	lines := r.session.responseBodyLines.lineCount(graphemes)
 	children = append(children,
 		t.Text{
 			Spans: []t.Span{
@@ -408,7 +445,7 @@ func (r responseBodyStatus) Build(ctx t.BuildContext) t.Widget {
 	)
 	// The cursor is only drawn while the body has focus.
 	if isFocusedID(ctx, "resp-body") {
-		children = append(children, t.Text{Content: cursorPosition(graphemes, body.CursorIndex.Get()), Style: t.Style{ForegroundColor: theme.TextMuted}})
+		children = append(children, t.Text{Content: r.session.responseBodyLines.cursorPos(graphemes, body.CursorIndex.Get()), Style: t.Style{ForegroundColor: theme.TextMuted}})
 	}
 	if r.session.responseImage.Get() != nil {
 		children = append(children, t.Text{Content: "preview", Style: t.Style{ForegroundColor: theme.TextMuted}, Click: func(t.MouseEvent) { r.session.toggleImagePreview() }})
@@ -576,71 +613,40 @@ func tableHeader(theme t.ThemeData, label string) t.Widget {
 	return t.Text{Content: label, Style: t.Style{ForegroundColor: theme.TextMuted, Padding: t.EdgeInsetsXY(1, 0)}}
 }
 
-// responseTrace is a waterfall of the exchange's stages.
-type responseTrace struct {
-	fillParent
-	session *Session
+// looksLikeJSONContainer checks in O(1) whether body's trimmed bytes start and
+// end with matching JSON object or array delimiters.
+func looksLikeJSONContainer(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) < 2 {
+		return false
+	}
+	return (trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}') ||
+		(trimmed[0] == '[' && trimmed[len(trimmed)-1] == ']')
 }
 
-func (r responseTrace) Build(ctx t.BuildContext) t.Widget {
-	theme := ctx.Theme()
-	events := r.session.trace.Get()
-	if len(events) == 0 {
-		return emptyState{Title: "No trace", Lines: []string{"Timing is recorded for requests sent in this session"}}
+// responseLanguage chooses a syntax highlighter language for a response body,
+// falling back to JSON when the content type has no explicit lexer and the body
+// is a valid JSON object or array.
+func responseLanguage(contentType string, body []byte, validJSON bool) string {
+	if lang := languageFor(contentType); lang != "" {
+		return lang
 	}
-	var total time.Duration
-	for _, e := range events {
-		total += e.Duration
+	if validJSON && looksLikeJSONContainer(body) {
+		return "json"
 	}
-	const barWidth = 40
-	rows := make([]t.Widget, 0, len(events)+1)
-	var offset time.Duration
-	for _, e := range events {
-		start, width := 0, 0
-		if total > 0 {
-			start = int(float64(offset) / float64(total) * barWidth)
-			width = max(1, int(float64(e.Duration)/float64(total)*barWidth))
-		}
-		color := theme.Success
-		label := model.FormatDuration(e.Duration)
-		switch e.State {
-		case model.TraceFailed:
-			color, label = theme.Error, "failed"
-		case model.TraceStarted:
-			color, label = theme.Warning, "waiting"
-		case model.TraceSkipped:
-			width, label = 0, "skipped"
-		}
-		// Durations come before the bar so they stay visible in narrow panels.
-		rows = append(rows, t.Text{Spans: []t.Span{
-			{Text: padRight(e.Stage.String(), 18), Style: t.SpanStyle{Foreground: theme.Text}},
-			{Text: padLeft(label, 10) + "  ", Style: t.SpanStyle{Foreground: theme.TextMuted}},
-			{Text: strings.Repeat(" ", start)},
-			{Text: strings.Repeat("━", width), Style: t.SpanStyle{Foreground: color}},
-		}})
-		offset += e.Duration
-	}
-	rows = append(rows, t.Text{Spans: []t.Span{
-		{Text: padRight("total", 18), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
-		{Text: padLeft(model.FormatDuration(total), 10), Style: t.SpanStyle{Foreground: theme.Text, Bold: true}},
-	}})
-	return t.Scrollable{
-		ID:                  "resp-trace-scroll",
-		State:               r.session.traceScroll,
-		Focusable:           true,
-		ScrollbarFadeDelay:  scrollbarFadeDelay,
-		ScrollbarTrackColor: t.RGBA(0, 0, 0, 0),
-		Style:               t.Style{Width: t.Flex(1), Height: t.Flex(1)},
-		Child:               t.Column{Style: t.Style{Width: t.Flex(1), Padding: inset}, Children: rows},
-	}
+	return ""
 }
 
-// formatBody pretty-prints JSON bodies and returns others unchanged.
+// formatBody pretty-prints JSON bodies (including JSON objects/arrays whose
+// Content-Type is missing or generic like text/plain) and returns others unchanged.
 func formatBody(resp *model.Response, prettify bool) string {
-	if prettify && strings.Contains(resp.ContentType(), "json") {
-		var out bytes.Buffer
-		if err := json.Indent(&out, resp.Body, "", "  "); err == nil {
-			return out.String()
+	if prettify {
+		ct := resp.ContentType()
+		if strings.Contains(ct, "json") || (languageFor(ct) == "" && looksLikeJSONContainer(resp.Body)) {
+			var out bytes.Buffer
+			if err := json.Indent(&out, bytes.TrimSpace(resp.Body), "", "  "); err == nil {
+				return out.String()
+			}
 		}
 	}
 	return string(resp.Body)

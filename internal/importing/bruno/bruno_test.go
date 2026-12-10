@@ -158,11 +158,8 @@ func TestCollectionInheritanceAndSiblingIsolation(t *testing.T) {
 func TestUnsupportedFeaturesWarn(t *testing.T) {
 	input := `post {
   url: https://example.test
-  body: multipart-form
+  body: custom-mode
   auth: oauth2
-}
-body:multipart-form {
-  upload: @file(/etc/passwd)
 }
 script:pre-request {
   throw new Error("never execute");
@@ -176,7 +173,7 @@ assert {
 		t.Fatal(err)
 	}
 	warnings := strings.Join(result.Warnings, " ")
-	for _, want := range []string{"multipart-form", "oauth2", "script:pre-request", "assert"} {
+	for _, want := range []string{"custom-mode", "oauth2", "script:pre-request", "assert"} {
 		if !strings.Contains(warnings, want) {
 			t.Errorf("missing warning %s: %s", want, warnings)
 		}
@@ -380,5 +377,121 @@ func TestGraphQLImportWarnings(t *testing.T) {
 				t.Fatalf("warnings %q lack %q", result.Warnings, c.want)
 			}
 		})
+	}
+}
+
+func TestMultipartFileOAuth2WebSocketAndGenerators(t *testing.T) {
+	multipartBru := `meta {
+  name: Upload report
+  type: http
+}
+post {
+  url: https://api.example.com/upload
+  body: multipart-form
+  auth: oauth2
+}
+headers {
+  Idempotency-Key: {{$guid}}
+  X-Rand: {{$randomInt}}
+}
+auth:oauth2 {
+  grant_type: authorization_code
+  authorization_url: https://id.example.com/authorize
+  access_token_url: https://id.example.com/token
+  callback_url: http://127.0.0.1:8765/oauth/callback
+  client_id: {{CLIENT_ID}}
+  client_secret: {{CLIENT_SECRET}}
+  scope: openid offline_access
+  credentials_placement: basic_auth_header
+}
+body:multipart-form {
+  title: {{TITLE}} @contentType(text/plain)
+  doc: @file(fixtures/a.pdf|fixtures/b.pdf) @contentType(application/pdf)
+  ~ignored: nope
+}
+`
+	res, err := Parse([]byte(multipartBru))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", res.Warnings)
+	}
+	req := res.Requests[0]
+	if req.Headers[0].Value != "${$uuid}" || req.Headers[1].Value != "${$randomInt}" {
+		t.Fatalf("headers = %+v", req.Headers)
+	}
+	if req.Auth.Type != model.AuthOAuth2 || req.Auth.OAuth2.ClientAuth != "client_secret_basic" || req.Auth.OAuth2.ClientID != "${CLIENT_ID}" {
+		t.Fatalf("auth = %+v", req.Auth)
+	}
+	if req.Body.Type != model.BodyMultipart || len(req.Body.Multipart) != 4 {
+		t.Fatalf("multipart = %+v", req.Body)
+	}
+	if req.Body.Multipart[1].File != "fixtures/a.pdf" || req.Body.Multipart[2].File != "fixtures/b.pdf" || req.Body.Multipart[3].Enabled {
+		t.Fatalf("parts = %+v", req.Body.Multipart)
+	}
+	if raw, err := collection.MarshalRequest(req); err != nil {
+		t.Fatalf("marshal multipart: %v", err)
+	} else if _, err := collection.ParseRequest(raw, req.File); err != nil {
+		t.Fatalf("parse multipart: %v", err)
+	}
+
+	fileBru := `meta {
+  name: Put blob
+  type: http
+}
+put {
+  url: https://api.example.com/blob
+  body: file
+}
+body:file {
+  ~file: @file(old.bin) @contentType(text/plain)
+  file: @file(fixtures/new.bin) @contentType(application/octet-stream)
+}
+`
+	res, err = Parse([]byte(fileBru))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req := res.Requests[0]; req.Body.Type != model.BodyFile || req.Body.File != "fixtures/new.bin" || req.Body.ContentType != "application/octet-stream" {
+		t.Fatalf("file body = %+v", req.Body)
+	}
+
+	wsBru := `meta {
+  name: Deployment events
+  type: ws
+}
+ws {
+  url: wss://api.example.com/events
+  body: ws
+  auth: bearer
+}
+auth:bearer {
+  token: {{API_TOKEN}}
+}
+body:ws {
+  name: message 1
+  type: json
+  content: '''
+    {"subscribe":"deployments","id":"{{$uuid}}"}
+  '''
+}
+`
+	res, err = Parse([]byte(wsBru))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsReq := res.Requests[0]
+	wsPayload, ok := wsReq.Payload.(model.WebSocket)
+	if !ok || wsReq.URL != "wss://api.example.com/events" || wsReq.Auth.Token != "${API_TOKEN}" {
+		t.Fatalf("ws request = %+v", wsReq)
+	}
+	if !strings.Contains(wsPayload.Message, "${$uuid}") {
+		t.Fatalf("ws message = %q", wsPayload.Message)
+	}
+	if raw, err := collection.MarshalRequest(wsReq); err != nil {
+		t.Fatalf("marshal ws: %v", err)
+	} else if _, err := collection.ParseRequest(raw, wsReq.File); err != nil {
+		t.Fatalf("parse ws: %v", err)
 	}
 }

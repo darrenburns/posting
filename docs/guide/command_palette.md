@@ -33,6 +33,7 @@ their name to say what they'll do, like **Layout: side by side** and **Layout: s
 | New request tab | ++ctrl+n++ | Open a new, empty request |
 | Save request | ++ctrl+s++ | Save the request to the collection |
 | Close request tab | ++alt+w++ | Close the current tab |
+| Reopen closed tab | ++ctrl+shift+t++ | Bring back the tab you closed last (only shown once you've closed one) |
 | Keep tab open | | Keep the [preview tab](./navigation.md#preview-tabs) open when you open another request (only shown for the preview tab) |
 | Search requests… | ++ctrl+g++ | Search the collection |
 | Go to open tab… | ++alt+down++ | Search your open tabs |
@@ -53,6 +54,7 @@ their name to say what they'll do, like **Layout: side by side** and **Layout: s
 | Duplicate request | Save a copy beside this request |
 | Delete request | Remove this request's file from the collection |
 | Copy response body | Copy the response body to the clipboard |
+| Save response body… | Save the original response body bytes to a file (shown when a response is loaded) |
 | Copy header value / name / name and value | Copy the row under the cursor in the response's **Headers** table. Only while that tab is showing. On the **Cookies** or **Trailers** tab, these copy a cookie or a trailer. See [Headers](./responses.md#headers) |
 | Reload collection | Read the collection from disk again |
 | Open gRPC stream | Call the method and keep sending messages until you end the stream. Only for a [gRPC request](./requests.md#open-streams). Shows as **End gRPC stream** while a stream is open |

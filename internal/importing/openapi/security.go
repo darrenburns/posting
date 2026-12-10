@@ -69,6 +69,11 @@ func (p *parser) security(r *model.Request, raw any, context string) {
 				if in == "header" && strings.EqualFold(str(scheme["name"]), "Authorization") {
 					authCount++
 				}
+			case "oauth2":
+				if _, _, _, ok := oauth2Flow(scheme); !ok {
+					supported = false
+				}
+				authCount++
 			default:
 				supported = false
 			}
@@ -96,6 +101,28 @@ func (p *parser) security(r *model.Request, raw any, context string) {
 				case "bearer":
 					r.Auth = model.Auth{Type: model.AuthBearer, Token: p.placeholder(prefix + "_TOKEN")}
 				}
+			} else if str(scheme["type"]) == "oauth2" {
+				grant, authURL, tokenURL, _ := oauth2Flow(scheme)
+				var scopes []string
+				if rawScopes, ok := requirement[name].([]any); ok {
+					for _, s := range rawScopes {
+						if scope := str(s); scope != "" {
+							scopes = append(scopes, scope)
+						}
+					}
+				}
+				oauth := model.OAuth2{
+					GrantType:    grant,
+					TokenURL:     literal(tokenURL),
+					ClientID:     p.placeholder(prefix + "_CLIENT_ID"),
+					ClientSecret: p.placeholder(prefix + "_CLIENT_SECRET"),
+					Scope:        literal(strings.Join(scopes, " ")),
+					ClientAuth:   "client_secret_post",
+				}
+				if grant == "authorization_code" {
+					oauth.AuthorizationURL = literal(authURL)
+				}
+				r.Auth = model.Auth{Type: model.AuthOAuth2, OAuth2: oauth}
 			} else {
 				value := p.placeholder(prefix + "_KEY")
 				key := literal(str(scheme["name"]))
@@ -113,6 +140,17 @@ func (p *parser) security(r *model.Request, raw any, context string) {
 		return
 	}
 	p.warn("%s: security requirements cannot be represented (OAuth/OpenID/mTLS or incompatible schemes); authentication needs manual configuration", context)
+}
+
+func oauth2Flow(scheme object) (grantType, authURL, tokenURL string, ok bool) {
+	flows := obj(scheme["flows"])
+	if ac := obj(flows["authorizationCode"]); str(ac["authorizationUrl"]) != "" && str(ac["tokenUrl"]) != "" {
+		return "authorization_code", str(ac["authorizationUrl"]), str(ac["tokenUrl"]), true
+	}
+	if cc := obj(flows["clientCredentials"]); str(cc["tokenUrl"]) != "" {
+		return "client_credentials", "", str(cc["tokenUrl"]), true
+	}
+	return "", "", "", false
 }
 
 func authPrefix(name string) string {

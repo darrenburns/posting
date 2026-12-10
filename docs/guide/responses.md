@@ -49,9 +49,10 @@ for the entire response and report interruptions as failures.
 
 ## Body
 
-The response body, syntax highlighted based on its `Content-Type`. JSON, HTML, XML, CSS, JavaScript
+The response body, syntax highlighted based on its `Content-Type` (and automatically formatted and highlighted as JSON when an unlabeled or plain-text body is a JSON object or array). JSON, HTML, XML, CSS, JavaScript
 and YAML are highlighted. JSON is also indented to make it easier to read; to see JSON exactly as the
-server sent it, set `response.prettify_json: false` in your [configuration](./configuration.md).
+server sent it, set `response.prettify_json: false` in your [configuration](./configuration.md). To save
+the original response bytes to disk, choose **Save response body…** in the command palette.
 
 Move into the body with ++down++ (or jump to it with ++ctrl+o++ then ++a++, then ++down++) to move
 through it and select text. The body is read-only, and supports the same Vim-style keys as Posting 2.
@@ -203,6 +204,27 @@ flight.
 
 Traces are kept in [history](./collections.md#history), so you can look back at the timing of
 earlier responses too.
+
+### What was sent
+
+For requests sent since you started Posting, the trace also shows the request as it went over the
+wire, after variables were resolved and Posting added its own headers:
+
+- the method, final URL and protocol, then the status, the server's address, TLS details and
+  the `Host`
+- the headers that were sent, each marked with where it came from: `user` for headers you set,
+  `auth` for authentication, `cookie` for the cookie jar and `auto` for those Posting adds itself
+- the request body, or a summary of each part of a multipart upload
+
+When a request is redirected, or retried for Digest authentication, each attempt is listed as a
+hop. Select a hop to see what was sent and how long it took. In a narrow Response panel, press
+++enter++ to open a hop and ++esc++ to return to the list.
+
+Passwords, tokens, cookies and other secrets are masked. Press ++ctrl+r++ to reveal them, ++y++ to
+copy the URL, and ++h++ to copy the headers; copies are masked too unless secrets are revealed.
+
+These details are never written to disk, so responses opened from the history of an earlier
+session show timing only.
 
 ## Making room
 

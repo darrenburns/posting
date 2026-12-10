@@ -577,7 +577,6 @@
   <text x="495.2" y="115.8" fill="#9A96BE">Auth</text>
   <text x="545.6" y="115.8" fill="#9A96BE">Info</text>
   <text x="596.0" y="115.8" fill="#9A96BE">Options</text>
-  <text x="671.6" y="115.8" class="bold" fill="#FAAFD5">›</text>
   <rect x="8.0" y="125.6" width="8.4" height="19.6" fill="#2D1D45"/>
   <rect x="16.4" y="125.6" width="8.4" height="19.6" fill="#2D1D45"/>
   <rect x="24.8" y="125.6" width="8.4" height="19.6" fill="#2C1D44"/>
@@ -2008,7 +2007,6 @@
   <text x="369.2" y="409.8" fill="#9A96BE">Cookies</text>
   <text x="436.4" y="409.8" fill="#9A96BE">1</text>
   <text x="461.6" y="409.8" fill="#9A96BE">Trace</text>
-  <text x="587.6" y="409.8" class="bold" fill="#FAAFD5">›</text>
   <text x="621.2" y="409.8" fill="#7BF8C8">200</text>
   <text x="654.8" y="409.8" fill="#7BF8C8">OK</text>
   <rect x="8.0" y="419.6" width="8.4" height="19.6" fill="#1F1B35"/>

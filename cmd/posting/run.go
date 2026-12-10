@@ -39,6 +39,9 @@ Options:
                        relative to the working directory. Repeat to layer.
                        Default: posting.env + posting.local.env in the root.
                        The UI's remembered environment is never used.
+  -v, --var NAME=VALUE  Override a variable for this run. Repeat to set several;
+                       later values win. Overrides environments and request-scoped
+                       variables.
   --fail-fast          Stop after the first failed request
   --json               Print one JSON report, including response bodies
   -h, --help           Show this help
@@ -61,9 +64,14 @@ Examples:
   posting run -c api --fail-fast
 `
 
+type runVar struct {
+	name, value string
+}
+
 type runOptions struct {
 	target, collection string
 	envFiles           []string
+	vars               []runVar
 	json, failFast     bool
 }
 
@@ -94,7 +102,7 @@ func parseRunOptions(args []string) (runOptions, error) {
 				opts.failFast = true
 			}
 			continue
-		case "c", "collection", "e", "env":
+		case "c", "collection", "e", "env", "v", "var":
 		default:
 			return opts, fmt.Errorf("unknown option %s", arg)
 		}
@@ -108,10 +116,20 @@ func parseRunOptions(args []string) (runOptions, error) {
 		if strings.TrimSpace(value) == "" {
 			return opts, fmt.Errorf("--%s needs a nonempty value", name)
 		}
-		if name == "c" || name == "collection" {
+		switch name {
+		case "c", "collection":
 			opts.collection = value
-		} else {
+		case "e", "env":
 			opts.envFiles = append(opts.envFiles, value)
+		case "v", "var":
+			key, val, ok := strings.Cut(value, "=")
+			if !ok {
+				return opts, fmt.Errorf("invalid --var %q: expected NAME=VALUE", value)
+			}
+			if !model.IsVariableName(key) {
+				return opts, fmt.Errorf("invalid --var name %q", key)
+			}
+			opts.vars = append(opts.vars, runVar{name: key, value: val})
 		}
 	}
 	if len(positional) > 1 {
@@ -190,7 +208,11 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 	if settings.UseHostEnvironment {
 		host = env.Host()
 	}
-	variables := model.Merge(host, loaded.Variables)
+	var cliVars []model.Variable
+	for _, v := range opts.vars {
+		cliVars = append(cliVars, model.Variable{Name: v.name, Value: v.value, Source: "--var", SessionOverride: true})
+	}
+	variables := model.Merge(host, loaded.Variables, cliVars)
 	tls := client.TLSSettings{
 		CABundle: settings.SSL.CABundle, CertFile: settings.SSL.CertificatePath,
 		KeyFile: settings.SSL.KeyFile, Password: settings.SSL.Password,

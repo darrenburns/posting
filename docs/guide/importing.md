@@ -50,7 +50,7 @@ A few things are worth knowing:
   credentials, go in `posting.env`. Each environment goes in its own file on top of it. See
   [Environments](#environments).
 - **Warnings tell you what couldn't be imported.** Anything Posting can't represent, such as a
-  multipart body or an authentication scheme it doesn't support, is listed as a warning. Review
+  script or an unsupported authentication grant, is listed as a warning. Review
   those requests before you send them.
 - **Imports are read-only.** Posting reads local files only: it doesn't fetch anything over the
   network, run scripts from the source, or send any requests.
@@ -106,11 +106,13 @@ supported.
 - Path parameters such as `{id}` become Posting's `:id`.
 - Parameter values and request bodies are filled in from the specification's examples and defaults.
   Optional parameters without a value start out disabled.
-- JSON and URL-encoded form bodies are imported. Imported bodies have
+- JSON, URL-encoded form, and `multipart/form-data` bodies are imported (binary file properties
+  become file parts whose local paths you fill in before sending). Imported bodies have
   [body variable substitution](./environments.md#literal-dollar-signs) turned off, so examples
   containing `$` are sent exactly as written.
-- Basic, Digest, Bearer and API key security schemes are imported, with the credentials as variables
-  in `posting.env`. OAuth 2, OpenID Connect and mutual TLS need to be set up by hand.
+- Basic, Digest, Bearer, API key, and OAuth 2.0 (`authorizationCode` and `clientCredentials` flows)
+  security schemes are imported, with credentials as variables in `posting.env`. OpenID Connect,
+  unsupported OAuth flows, and mutual TLS need to be set up by hand.
 - Only references within the document are followed.
 
 ## Postman
@@ -120,12 +122,13 @@ Posting imports Postman Collection v2.0 and v2.1 JSON files.
 - Folders become folders in the collection, and each request becomes a request.
 - URLs, headers and query parameters (including disabled ones), and enabled path variables, are
   imported.
-- Raw and URL-encoded bodies are imported. GraphQL bodies become
-  [GraphQL requests](./requests.md#graphql-requests). Multipart form data and file bodies are
-  skipped with a warning.
-- Basic, Digest, Bearer and API key authentication are imported, including authentication inherited
-  from folders and the collection.
-- Postman's `{{variable}}` references become Posting's `${variable}`. Collection variables are written
+- Raw, URL-encoded, multipart form data (`formdata`), and whole-file (`file`) bodies are imported.
+  GraphQL bodies become [GraphQL requests](./requests.md#graphql-requests).
+- Basic, Digest, Bearer, API key, and OAuth 2.0 (Authorization Code / PKCE and Client Credentials)
+  authentication are imported, including authentication inherited from folders and the collection.
+- Postman's `{{variable}}` references become Posting's `${variable}`, and dynamic variables
+  (`{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`) become
+  Posting's [generated values](./environments.md#generated-values). Collection variables are written
   to `posting.env`. Folder and request variables are filled into the requests that use them.
 - Postman environment exports given after the collection, or on their own with `--output`, become
   [environments](#environments). Disabled values are skipped. Globals exports aren't supported.
@@ -141,17 +144,21 @@ Posting imports a single `.bru` request file, or a whole Bruno collection direct
 - A collection's folders and requests are imported with the same layout, along with the headers,
   query parameters, variables and authentication that `collection.bru` and `folder.bru` files pass
   down to their requests.
-- JSON, text and XML bodies, and URL-encoded forms, are imported. GraphQL requests become
-  [GraphQL requests](./requests.md#graphql-requests), with their query and variables. Multipart and
-  file bodies are skipped with a warning.
+- JSON, text and XML bodies, URL-encoded forms, multipart forms (`body:multipart-form`), and
+  whole-file bodies (`body:file`) are imported. GraphQL requests become
+  [GraphQL requests](./requests.md#graphql-requests), with their query and variables. WebSocket
+  requests (`type: ws`) become [WebSocket requests](./requests.md#websocket-requests).
 - gRPC requests become [gRPC requests](./requests.md#grpc-requests), with their server address,
   method, metadata and messages. A client-streaming or bidirectional request's messages become one
   array. A request's `protoPath`, and the enabled import paths in `bruno.json`, become its
   [proto files](./requests.md#grpc-request-files). Proto files aren't copied, so Posting warns you
   to put them at the same path relative to the imported collection. A request without a
   `protoPath` uses server reflection, as it does in Bruno.
-- Basic, Digest, Bearer and API key authentication are imported. A gRPC request keeps Basic, Bearer
-  and header API keys only, and warns about the rest.
+- Basic, Digest, Bearer, API key, and OAuth 2.0 (`authorization_code` and `client_credentials`)
+  authentication are imported. gRPC and WebSocket requests reject Digest auth, and gRPC rejects
+  query-parameter API keys, warning about each.
+- Dynamic variables (`{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`,
+  `{{$randomInt}}`) become Posting's [generated values](./environments.md#generated-values).
 - Collection variables from `collection.bru` are written to `posting.env`, so environments can
   override them. Folder and request variables are filled into each request, because Bruno ranks them
   above environments.

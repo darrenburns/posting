@@ -122,7 +122,7 @@ Options:
 		defer server.Close()
 		defer closeOnSignal(server)()
 	}
-	runErr := terma.Run(app)
+	runErr := app.Run()
 	if err := errors.Join(runErr, app.Close()); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

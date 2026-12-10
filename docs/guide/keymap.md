@@ -71,6 +71,7 @@ These are the actions you can rebind, with their default keys:
 | `save-request` | ++ctrl+s++ | Save the request to the collection |
 | `new-request` | ++ctrl+n++ | Open a new request tab |
 | `close-tab` | ++alt+w++ | Close the request tab |
+| `reopen-tab` | ++ctrl+shift+t++ | Reopen the last closed request tab |
 | `keep-tab` | *(none)* | Keep the [preview tab](./navigation.md#preview-tabs) open |
 | `next-tab` | ++alt+right++ | Go to the next request tab |
 | `previous-tab` | ++alt+left++ | Go to the previous request tab |

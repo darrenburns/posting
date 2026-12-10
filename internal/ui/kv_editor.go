@@ -124,6 +124,9 @@ func (e *kvEditor) remove(id int) {
 		if row.id != id {
 			continue
 		}
+		if !e.fixedKeys && i == len(rows)-1 && row.empty() {
+			return
+		}
 		next := append(append([]*kvRow(nil), rows[:i]...), rows[i+1:]...)
 		e.rows.Set(next)
 		e.changed()

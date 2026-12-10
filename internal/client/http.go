@@ -129,10 +129,19 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 	if req.Body.Type == model.BodyMultipart || req.Body.Type == model.BodyFile {
 		progress = call.OnUpload
 	}
-	tracer := newTracer(call.OnTrace, target.Scheme == "https")
+	wireRT := newWireRoundTripper(
+		transport,
+		call.OnTrace,
+		userHeaderSet(call.Request.Headers),
+		req.Auth.Type != model.AuthNone,
+		req.Body.Type == model.BodyMultipart,
+		buildWireBody(req.Body, body),
+		httpClient.Jar,
+	)
+	httpClient.Transport = wireRT
 	started := time.Now()
 	build := func() (*http.Request, error) {
-		r, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, tracer.clientTrace()), string(req.Method), req.URL, nil)
+		r, err := http.NewRequestWithContext(ctx, string(req.Method), req.URL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -181,6 +190,7 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 	// Digest retry must let the jar attach its current cookies only once,
 	// including any cookies set by the challenge or a redirect.
 	explicitCookies := append([]string(nil), httpReq.Header.Values("Cookie")...)
+	wireRT.setExplicitCookies(explicitCookies)
 	credentialsAllowed := true
 	var digest *digestChallenge
 	httpClient.CheckRedirect = func(r *http.Request, via []*http.Request) error {
@@ -190,10 +200,21 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 		if len(via) >= 10 {
 			return errors.New("stopped after 10 redirects")
 		}
+		prev := via[len(via)-1]
+		hadAuth := prev.Header.Get("Authorization") != ""
+		var notes []string
+		if r.Method != prev.Method {
+			notes = append(notes, fmt.Sprintf("Method changed %s → %s", prev.Method, r.Method))
+		}
+		authNoteAdded := false
 		if call.Request.Auth.Type == model.AuthOAuth2 && (r.URL.Scheme != target.Scheme || !strings.EqualFold(r.URL.Host, target.Host)) {
 			// net/http normally forwards credentials to subdomains too.
 			// An OAuth token is only for the original resource origin.
 			r.Header.Del("Authorization")
+			if hadAuth {
+				notes = append(notes, "Authorization stripped: cross-origin OAuth redirect")
+				authNoteAdded = true
+			}
 		}
 		explicitCookies = append([]string(nil), r.Header.Values("Cookie")...)
 		// A challenge at another host must not acquire the original host's
@@ -203,6 +224,13 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 		}
 		if !credentialsAllowed {
 			r.Header.Del("Authorization")
+			if hadAuth && !authNoteAdded {
+				if target.Scheme == "https" && r.URL.Scheme != "https" {
+					notes = append(notes, "Authorization stripped: HTTPS → HTTP downgrade")
+				} else {
+					notes = append(notes, "Authorization stripped: cross-host redirect")
+				}
+			}
 		} else if digest != nil {
 			authorization, err := digest.authorize(r.Method, r.URL, req.Auth.Username, req.Auth.Password, nil)
 			if err != nil {
@@ -210,9 +238,9 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 			}
 			r.Header.Set("Authorization", authorization)
 		}
+		wireRT.prepareNext(model.WireHopRedirect, notes, explicitCookies, req.Auth.Type != model.AuthNone && r.Header.Get("Authorization") != "")
 		return nil
 	}
-	tracer.start(model.TraceConnect)
 	resp, err := httpClient.Do(httpReq)
 	if err == nil && credentialsAllowed && req.Auth.Type == model.AuthDigest && resp.StatusCode == http.StatusUnauthorized {
 		if challenge, ok := parseDigestChallenge(resp.Header.Values("WWW-Authenticate")); ok {
@@ -238,29 +266,38 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 				}
 			}
 			if err == nil {
+				wireRT.prepareNext(model.WireHopDigestRetry, []string{"Retrying after 401 Digest challenge"}, explicitCookies, true)
 				resp, err = httpClient.Do(httpReq)
 			}
 		}
 	}
 	if err != nil {
-		tracer.fail()
-		return nil, describeError(ctx, err, timeout)
+		desc := describeError(ctx, err, timeout)
+		if wire := wireRT.exchange(); wire != nil {
+			return nil, &ExchangeError{Err: desc, Wire: wire}
+		}
+		return nil, desc
 	}
 	defer resp.Body.Close()
-	tracer.complete(model.TraceReceiveHeaders)
+	hopTracer := wireRT.lastTracer()
 
-	tracer.start(model.TraceReceiveBody)
+	hopTracer.start(model.TraceReceiveBody)
 	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if contentType == "text/event-stream" && req.Method != model.MethodHead {
 		if call.OnUpdate != nil {
 			timer.Stop()
 		}
-		return receiveSSE(ctx, call, resp, tracer, started, timeout), nil
+		return receiveSSE(ctx, call, resp, wireRT, started, timeout), nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	if err != nil {
-		tracer.fail()
-		return nil, describeError(ctx, err, timeout)
+		hopTracer.fail()
+		wireRT.syncFinal()
+		desc := describeError(ctx, err, timeout)
+		if wire := wireRT.exchange(); wire != nil {
+			return nil, &ExchangeError{Err: desc, Wire: wire}
+		}
+		return nil, desc
 	}
 	truncated := len(raw) > maxBodyBytes
 	if truncated {
@@ -274,10 +311,11 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 	if truncated {
 		streamError = fmt.Sprintf("response exceeded %s", model.FormatBytes(maxBodyBytes))
 	}
-	tracer.complete(model.TraceReceiveBody)
-	tracer.start(model.TraceClosed)
+	hopTracer.complete(model.TraceReceiveBody)
+	hopTracer.start(model.TraceClosed)
 	resp.Body.Close()
-	tracer.complete(model.TraceClosed)
+	hopTracer.complete(model.TraceClosed)
+	wireRT.syncFinal()
 
 	return &model.Response{
 		StatusCode:  resp.StatusCode,
@@ -289,7 +327,8 @@ func (h *HTTP) Send(ctx context.Context, call Call) (*model.Response, error) {
 		StreamError: streamError,
 		Elapsed:     time.Since(started),
 		ReceivedAt:  time.Now(),
-		Trace:       tracer.events(),
+		Trace:       hopTracer.events(),
+		Wire:        wireRT.exchange(),
 		URL:         resp.Request.URL.String(),
 		Method:      req.Method,
 	}, nil
@@ -435,14 +474,40 @@ func describeError(ctx context.Context, err error, timeout float64) error {
 	return err
 }
 
-// tracer turns httptrace callbacks into Posting's trace stages. Callbacks
-// come from the transport's goroutines, so it locks.
+// tracer turns httptrace callbacks into Posting's trace stages and captures
+// connection, TLS, and wire-header metadata for the hop. Callbacks come from
+// the transport's goroutines, so it locks.
 type tracer struct {
-	mu       sync.Mutex
-	report   func(model.TraceEvent)
-	https    bool
-	started  map[model.TraceStage]time.Time
-	finished map[model.TraceStage]model.TraceEvent
+	mu         sync.Mutex
+	report     func(model.TraceEvent)
+	https      bool
+	started    map[model.TraceStage]time.Time
+	finished   map[model.TraceStage]model.TraceEvent
+	remoteAddr string
+	tls        string
+	reused     bool
+	authority  string
+	headers    []rawWireHeader
+}
+
+type traceMeta struct {
+	remoteAddr string
+	tls        string
+	reused     bool
+	authority  string
+	headers    []rawWireHeader
+}
+
+func (t *tracer) snapshotMeta() traceMeta {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return traceMeta{
+		remoteAddr: t.remoteAddr,
+		tls:        t.tls,
+		reused:     t.reused,
+		authority:  t.authority,
+		headers:    append([]rawWireHeader(nil), t.headers...),
+	}
 }
 
 func newTracer(report func(model.TraceEvent), https bool) *tracer {
@@ -520,6 +585,15 @@ func (t *tracer) events() []model.TraceEvent {
 func (t *tracer) clientTrace() *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
+			t.mu.Lock()
+			if info.Conn != nil && info.Conn.RemoteAddr() != nil {
+				t.remoteAddr = info.Conn.RemoteAddr().String()
+			}
+			t.reused = info.Reused
+			// A pooled connection retry fires GotConn again before rewriting headers.
+			t.headers = nil
+			t.authority = ""
+			t.mu.Unlock()
 			if info.Reused {
 				// No new connection: nothing to connect or handshake.
 				t.complete(model.TraceConnect)
@@ -538,10 +612,23 @@ func (t *tracer) clientTrace() *httptrace.ClientTrace {
 			}
 		},
 		TLSHandshakeStart: func() { t.start(model.TraceTLS) },
-		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+		TLSHandshakeDone: func(state tls.ConnectionState, err error) {
 			if err == nil {
+				t.mu.Lock()
+				t.tls = formatTLSState(state)
+				t.mu.Unlock()
 				t.complete(model.TraceTLS)
 			}
+		},
+		WroteHeaderField: func(key string, values []string) {
+			t.mu.Lock()
+			if key == ":authority" && len(values) > 0 {
+				t.authority = values[0]
+			}
+			for _, value := range values {
+				t.headers = append(t.headers, rawWireHeader{name: key, value: value})
+			}
+			t.mu.Unlock()
 		},
 		WroteHeaders: func() {
 			t.complete(model.TraceSendHeaders)

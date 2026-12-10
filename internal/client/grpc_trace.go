@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/stats"
 
 	"github.com/darrenburns/posting/v3/internal/model"
@@ -22,12 +23,16 @@ type grpcTrace struct {
 	// method is the traced call's full name, "/pkg.Service/Method".
 	method string
 
-	mu      sync.Mutex
-	current int // index in model.TraceStages of the stage under way; -1 before connect
-	running bool
-	began   time.Time
-	events  []model.TraceEvent
-	heard   serverAnswer
+	mu           sync.Mutex
+	current      int // index in model.TraceStages of the stage under way; -1 before connect
+	running      bool
+	began        time.Time
+	events       []model.TraceEvent
+	heard        serverAnswer
+	remoteAddr   string
+	tlsInfo      string
+	outHeader    metadata.MD
+	outWireBytes int64
 }
 
 // serverAnswer is how much of the traced call's answer the server sent.
@@ -130,15 +135,46 @@ func (g *grpcTrace) TagRPC(ctx context.Context, info *stats.RPCTagInfo) context.
 	return context.WithValue(ctx, tracedCall{}, true)
 }
 
+func (g *grpcTrace) setTLS(info string) {
+	g.mu.Lock()
+	g.tlsInfo = info
+	g.mu.Unlock()
+}
+
+func (g *grpcTrace) wireSnapshot() (remoteAddr, tlsInfo string, outHeader metadata.MD, outWireBytes int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.outHeader != nil {
+		outHeader = g.outHeader.Copy()
+	}
+	return g.remoteAddr, g.tlsInfo, outHeader, g.outWireBytes
+}
+
 func (g *grpcTrace) HandleRPC(ctx context.Context, s stats.RPCStats) {
 	if traced, _ := ctx.Value(tracedCall{}).(bool); !traced {
 		return
 	}
-	switch s.(type) {
+	switch stat := s.(type) {
 	case *stats.Begin:
 		g.begin(model.TraceSendHeaders)
 	case *stats.OutHeader:
+		if stat.Client {
+			g.mu.Lock()
+			if stat.RemoteAddr != nil {
+				g.remoteAddr = stat.RemoteAddr.String()
+			}
+			if stat.Header != nil {
+				g.outHeader = stat.Header.Copy()
+			}
+			g.mu.Unlock()
+		}
 		g.begin(model.TraceSendBody)
+	case *stats.OutPayload:
+		if stat.Client {
+			g.mu.Lock()
+			g.outWireBytes += int64(stat.WireLength)
+			g.mu.Unlock()
+		}
 	case *stats.InHeader:
 		g.hear(heardHeaders)
 		g.begin(model.TraceReceiveBody)

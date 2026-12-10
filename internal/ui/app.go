@@ -101,6 +101,15 @@ type App struct {
 	after func(d time.Duration, fn func())
 	// dispatch runs fn on the UI goroutine; tests replace it.
 	dispatch func(fn func())
+	// quit exits the running app; tests may replace it.
+	quit func()
+	// runUI runs the app until it exits; tests replace it.
+	runUI func(root t.Widget) error
+	// exiting is set once the app itself has decided to exit (see exitApp).
+	exiting bool
+	// restarted is set while the quit prompt is up because the UI was
+	// started again after ctrl+c (see Run).
+	restarted bool
 
 	// running is closed once the app is running, when remote commands can
 	// be dispatched to it (see remote.go).
@@ -125,6 +134,9 @@ type App struct {
 	historyScroll *t.ScrollState
 	nextHistoryID int64
 	historyStore  *historySaver
+	// sessionWire retains wire exchanges for history entries sent during this
+	// run without writing credentials or duplicate bodies to disk.
+	sessionWire map[int64]*model.WireExchange
 
 	env         *environments
 	sessionVars t.AnySignal[map[string]string]
@@ -159,8 +171,11 @@ type App struct {
 	logoMenu           *t.MenuState
 	logoMenuOpen       t.Signal[bool]
 	logoReturnFocus    string           // focused when the logo menu opened
-	overlay            t.Signal[string] // "", "help", "variables", "save", "confirm"
+	overlay            t.Signal[string] // "", "help", "variables", "save", "confirm", "close-confirm"
 	confirm            t.AnySignal[confirmation]
+	closeState         t.AnySignal[closePrompt]
+	pendingSave        *saveQueue
+	closedTabs         []closedTab
 	save               *saveForm
 	responseSave       *responseSaveForm
 	variables          *variablesForm
@@ -209,6 +224,8 @@ func New(cfg Config) *App {
 		runExternal:    t.RunExternal,
 		after:          dispatchAfter,
 		dispatch:       t.Dispatch,
+		quit:           t.Quit,
+		runUI:          t.Run,
 		running:        make(chan struct{}),
 		watcher:        cfg.Reload,
 		envFile:        newEnvFileForm(),
@@ -225,6 +242,7 @@ func New(cfg Config) *App {
 		history:        t.NewAnySignal[[]model.HistoryEntry](nil),
 		historyList:    t.NewListState[model.HistoryEntry](nil),
 		historyScroll:  t.NewScrollState(),
+		sessionWire:    map[int64]*model.WireExchange{},
 		env:            &environments{source: cfg.Environments, active: t.NewAnySignal(model.Environment{}), host: cfg.HostVariables, remember: cfg.RememberEnvironment},
 		sessionVars:    t.NewAnySignal(map[string]string{}),
 		sessions:       t.NewAnySignal[[]*Session](nil),
@@ -243,6 +261,7 @@ func New(cfg Config) *App {
 		logoMenuOpen:   t.NewSignal(false),
 		overlay:        t.NewSignal(""),
 		confirm:        t.NewAnySignal(confirmation{}),
+		closeState:     t.NewAnySignal(closePrompt{}),
 		toasts:         t.NewToastState(t.ToastOptions{MaxVisible: 3, Timeout: 3 * time.Second}),
 
 		sidebarGradient:        t.NewSignal(settings.SidebarGradient),
@@ -338,8 +357,24 @@ func New(cfg Config) *App {
 // Run starts the UI and blocks until it exits.
 func Run(cfg Config) error {
 	app := New(cfg)
-	err := t.Run(app)
+	err := app.Run()
 	return errors.Join(err, app.Close())
+}
+
+// Run shows the UI and blocks until the user has really quit.
+//
+// Terma exits on ctrl+c itself, with no hook to ask first. So when it
+// returns without the app having asked it to (see exitApp) and there is
+// something to confirm, the UI is started again showing the quit prompt.
+func (a *App) Run() error {
+	for {
+		if err := a.runUI(a); err != nil {
+			return err
+		}
+		if !a.interceptQuit() {
+			return nil
+		}
+	}
 }
 
 // themeAlias maps Posting 2 theme names to their Terma equivalents.
@@ -479,7 +514,7 @@ func (a *App) openPreview(req model.Request) *Session {
 		a.listProtoMethods(s)
 		s.preview.Set(true)
 		if old != nil && old != s {
-			a.closeSession(old.id)
+			a.removeSession(old.id, false)
 		}
 		return s
 	}
@@ -547,11 +582,18 @@ func (a *App) newTab() {
 }
 
 func (a *App) closeSession(id int) {
+	a.removeSession(id, true)
+}
+
+func (a *App) removeSession(id int, record bool) {
 	sessions := a.sessions.Peek()
 	index := -1
 	for i, s := range sessions {
 		if s.id == id {
 			index = i
+			if record {
+				a.recordClosedTab(s, i)
+			}
 			s.Cancel()
 			s.responseImage.Set(nil)
 		}
@@ -670,6 +712,8 @@ func (a *App) start(s *Session, stream *client.Stream) {
 		s.Cancel()
 		s.err.Set(err)
 		s.trace.Set(nil)
+		s.wire.Set(nil)
+		s.traceState.reset()
 		s.phase.Set(exchangeFailed)
 		a.notify(err.Error(), toastWarning)
 		return
@@ -786,6 +830,8 @@ func (a *App) saveRequest() {
 		return
 	}
 	if s.file.Peek() == "" {
+		// A plain save never finishes a close or quit left half done.
+		a.pendingSave = nil
 		a.save.prefill(s.Snapshot(), a.cursorFolder())
 		a.overlay.Set("save")
 		return
@@ -794,7 +840,7 @@ func (a *App) saveRequest() {
 	if !a.storeRequest(req) {
 		return
 	}
-	s.dirty.Set(false)
+	s.recordBaseline()
 	s.preview.Set(false)
 	a.notify("Saved "+req.File, toastSuccess)
 }

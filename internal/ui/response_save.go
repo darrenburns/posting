@@ -36,7 +36,36 @@ func (a *App) openResponseSave(resp *model.Response) {
 		}
 	}
 	if path.Ext(name) == "" {
-		suffix := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg"}[resp.ContentType()]
+		ct := resp.ContentType()
+		suffix := map[string]string{
+			"image/png":         ".png",
+			"image/jpeg":        ".jpg",
+			"image/gif":         ".gif",
+			"image/webp":        ".webp",
+			"image/svg+xml":     ".svg",
+			"application/json":  ".json",
+			"text/plain":        ".txt",
+			"text/html":         ".html",
+			"text/csv":          ".csv",
+			"text/css":          ".css",
+			"text/javascript":   ".js",
+			"application/xml":   ".xml",
+			"text/xml":          ".xml",
+			"application/pdf":   ".pdf",
+			"application/zip":   ".zip",
+			"application/gzip":  ".gz",
+			"application/yaml":  ".yaml",
+			"text/yaml":         ".yaml",
+			"text/event-stream": ".txt",
+		}[ct]
+		if suffix == "" {
+			switch {
+			case strings.HasSuffix(ct, "+json"):
+				suffix = ".json"
+			case strings.HasSuffix(ct, "+xml"):
+				suffix = ".xml"
+			}
+		}
 		name += suffix
 	}
 	f := a.responseSave

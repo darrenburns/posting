@@ -155,17 +155,69 @@ func (g *GRPC) Send(ctx context.Context, call Call) (*model.Response, error) {
 
 	trace := newGRPCTrace(call.OnTrace, target.TLS)
 	trace.method = "/" + method.service + "/" + method.name
+	userHeaders := userHeaderSet(call.Request.Headers)
+	authActive := c.req.Auth.Type != model.AuthNone
+	userAgent := g.UserAgent
+	if c.userAgent != "" {
+		userAgent = c.userAgent
+	}
+	authority := strings.TrimSpace(c.payload.Authority)
+	if authority == "" {
+		authority = target.Authority
+	}
+	buildWire := func(errMsg string, streaming bool, dur time.Duration) *model.WireExchange {
+		remoteAddr, tlsInfo, outHeader, outWireBytes := trace.wireSnapshot()
+		if outHeader == nil {
+			outHeader = c.md
+		}
+		var body *model.WireBody
+		msgText := strings.TrimSpace(c.payload.Message)
+		if msgText == "" {
+			msgText = "{}"
+		}
+		preview, truncated := model.TruncateWireText(msgText, model.MaxWireBodyPreview)
+		body = &model.WireBody{
+			Type:        model.BodyRaw,
+			ContentType: "application/json",
+			Bytes:       outWireBytes,
+			Text:        preview,
+			Truncated:   truncated,
+		}
+		var notes []string
+		if streaming {
+			notes = append(notes, "Streaming call — individual sent messages are shown in Messages")
+		}
+		hop := model.WireHop{
+			Index:      1,
+			Kind:       model.WireHopGRPCCall,
+			RPCMethod:  trace.method,
+			URL:        c.req.URL,
+			Proto:      "gRPC",
+			Authority:  authority,
+			RemoteAddr: remoteAddr,
+			TLS:        tlsInfo,
+			Headers:    buildGRPCWireHeaders(outHeader, userHeaders, authActive, userAgent, time.Duration(c.timeout*float64(time.Second)), streaming),
+			Body:       body,
+			Notes:      notes,
+			Error:      errMsg,
+			Duration:   dur,
+			Trace:      trace.trace(),
+		}
+		return &model.WireExchange{Hops: []model.WireHop{hop}}
+	}
 	started := time.Now()
 	conn, err := g.dial(c.ctx, c, target, trace)
 	if err != nil {
 		trace.end(model.TraceFailed)
-		return nil, c.explain(ctx, err)
+		explained := c.explain(ctx, err)
+		return nil, &ExchangeError{Err: explained, Wire: buildWire(explained.Error(), false, time.Since(started))}
 	}
 	defer conn.Close()
 	if files == nil {
 		if files, err = reflectFiles(c.ctx, conn, []string{method.service}); err != nil {
 			trace.end(model.TraceFailed)
-			return nil, c.explain(ctx, err)
+			explained := c.explain(ctx, err)
+			return nil, &ExchangeError{Err: explained, Wire: buildWire(explained.Error(), false, time.Since(started))}
 		}
 		if md, in, err = c.messages(files, method); err != nil {
 			trace.end(model.TraceFailed)
@@ -185,13 +237,16 @@ func (g *GRPC) Send(ctx context.Context, call Call) (*model.Response, error) {
 	live := &progress{streaming: md.IsStreamingClient() || md.IsStreamingServer()}
 	if call.OnUpdate != nil {
 		live.report = func(header metadata.MD, messages [][]byte, events []model.MessageEvent) {
+			elapsed := time.Since(started)
 			call.OnUpdate(&model.Response{
 				Proto:           "gRPC",
 				Headers:         metadataHeaders(header),
 				Body:            messagesBody(md, messages),
 				Events:          events,
 				BodyContentType: "application/json",
-				Elapsed:         time.Since(started),
+				Elapsed:         elapsed,
+				Trace:           trace.trace(),
+				Wire:            buildWire("", live.streaming, elapsed),
 				URL:             c.req.URL,
 			})
 		}
@@ -200,7 +255,8 @@ func (g *GRPC) Send(ctx context.Context, call Call) (*model.Response, error) {
 	live.stop()
 	if !trace.answered() && !live.streaming {
 		trace.end(model.TraceFailed)
-		return nil, c.explain(ctx, ex.status.Err())
+		explained := c.explain(ctx, ex.status.Err())
+		return nil, &ExchangeError{Err: explained, Wire: buildWire(explained.Error(), false, time.Since(started))}
 	}
 	switch {
 	case ctx.Err() != nil && !ex.trailed:
@@ -214,6 +270,7 @@ func (g *GRPC) Send(ctx context.Context, call Call) (*model.Response, error) {
 	resp.Elapsed = time.Since(started)
 	resp.ReceivedAt = time.Now()
 	resp.Trace = trace.trace()
+	resp.Wire = buildWire("", live.streaming, resp.Elapsed)
 	resp.URL = c.req.URL
 	return resp, nil
 }
@@ -608,6 +665,9 @@ func (t *tracedTLS) ClientHandshake(ctx context.Context, authority string, raw n
 	if err != nil {
 		t.failure.record(err, true)
 		return nil, nil, err
+	}
+	if tlsInfo, ok := info.(credentials.TLSInfo); ok {
+		t.trace.setTLS(formatTLSState(tlsInfo.State))
 	}
 	t.trace.end(model.TraceComplete)
 	return conn, info, nil

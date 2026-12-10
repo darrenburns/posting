@@ -84,7 +84,11 @@ func (v multipartView) add() {
 }
 func (v multipartView) remove() {
 	e := v.session.multipart
-	e.list.RemoveAt(e.list.CursorIndex.Peek())
+	idx := e.list.CursorIndex.Peek()
+	if idx < 0 || idx >= len(e.list.GetItems()) {
+		return
+	}
+	e.list.RemoveAt(idx)
 	v.session.touch()
 	e.detail.Set(false)
 	t.RequestFocus(partsID)

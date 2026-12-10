@@ -9,8 +9,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -177,6 +179,7 @@ func (w *WebSocket) Send(ctx context.Context, call Call) (*model.Response, error
 	// also interrupts blocked reads/writes after the upgrade succeeds.
 	stopCancel := func() bool { return false }
 	defer func() { stopCancel() }()
+	trace := newTracer(call.OnTrace, target.Scheme == "wss")
 	dialer := websocket.Dialer{
 		TLSClientConfig: transport.TLSClientConfig, Proxy: transport.Proxy,
 		HandshakeTimeout: budget,
@@ -184,6 +187,7 @@ func (w *WebSocket) Send(ctx context.Context, call Call) (*model.Response, error
 		NetDialContext: func(_ context.Context, network, address string) (net.Conn, error) {
 			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 			if err == nil {
+				trace.complete(model.TraceConnect)
 				stopCancel = context.AfterFunc(ctx, func() { conn.Close() })
 			}
 			return conn, err
@@ -198,6 +202,7 @@ func (w *WebSocket) Send(ctx context.Context, call Call) (*model.Response, error
 			headersIn.Add(header.Name, header.Value)
 		}
 	}
+	explicitCookies := append([]string(nil), headersIn.Values("Cookie")...)
 	if headersIn.Get("User-Agent") == "" && h.UserAgent != "" {
 		headersIn.Set("User-Agent", h.UserAgent)
 	}
@@ -207,38 +212,97 @@ func (w *WebSocket) Send(ctx context.Context, call Call) (*model.Response, error
 	case model.AuthBearer:
 		headersIn.Set("Authorization", "Bearer "+req.Auth.Token)
 	}
-	trace := newTracer(call.OnTrace, target.Scheme == "wss")
+	userHeaders := userHeaderSet(call.Request.Headers)
+	authActive := req.Auth.Type != model.AuthNone
+	buildHop := func(resp *http.Response, errMsg string, dur time.Duration) *model.WireExchange {
+		meta := trace.snapshotMeta()
+		var wireReq *http.Request
+		var jarCookies []*http.Cookie
+		httpTarget := *target
+		httpTarget.Scheme = "http" + strings.TrimPrefix(target.Scheme, "ws")
+		if dialer.Jar != nil {
+			jarCookies = dialer.Jar.Cookies(&httpTarget)
+		}
+		if resp != nil && resp.Request != nil {
+			wireReq = resp.Request
+		} else {
+			cloned := headersIn.Clone()
+			wireReq = &http.Request{Method: http.MethodGet, URL: &httpTarget, Host: target.Host, Header: cloned}
+			for _, c := range jarCookies {
+				wireReq.AddCookie(c)
+			}
+		}
+		authority := wireReq.Host
+		if authority == "" {
+			authority = target.Host
+		}
+		hop := model.WireHop{
+			Index:      1,
+			Kind:       model.WireHopWSUpgrade,
+			Method:     model.MethodGet,
+			URL:        req.URL,
+			Proto:      "HTTP/1.1",
+			Authority:  authority,
+			RemoteAddr: meta.remoteAddr,
+			TLS:        meta.tls,
+			Headers:    classifyWireHeaders(nil, wireReq, userHeaders, authActive, false, explicitCookies, len(jarCookies) > 0),
+			Error:      errMsg,
+			Duration:   dur,
+			Trace:      trace.events(),
+		}
+		if resp != nil {
+			hop.Proto = resp.Proto
+			hop.StatusCode = resp.StatusCode
+			hop.Reason = reason(resp)
+			hop.SetCookies = cookieNames(resp.Cookies())
+		}
+		return &model.WireExchange{Hops: []model.WireHop{hop}}
+	}
 	started := time.Now()
 	trace.start(model.TraceConnect)
-	conn, resp, err := dialer.DialContext(ctx, req.URL, headersIn)
+	dialCtx := httptrace.WithClientTrace(ctx, trace.clientTrace())
+	conn, resp, err := dialer.DialContext(dialCtx, req.URL, headersIn)
 	if err != nil {
 		trace.fail()
 		if resp == nil {
-			return nil, describeError(ctx, err, timeout)
+			desc := describeError(ctx, err, timeout)
+			return nil, &ExchangeError{Err: desc, Wire: buildHop(nil, desc.Error(), time.Since(started))}
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxWebSocketMessageBytes))
 		return &model.Response{StatusCode: resp.StatusCode, Reason: reason(resp), Proto: resp.Proto,
 			Headers: headers(resp.Header), Body: body, URL: req.URL, Method: model.MethodGet,
-			StreamError: err.Error(), Trace: trace.events(), Elapsed: time.Since(started), ReceivedAt: time.Now()}, nil
+			StreamError: err.Error(), Trace: trace.events(), Wire: buildHop(resp, err.Error(), time.Since(started)),
+			Elapsed: time.Since(started), ReceivedAt: time.Now()}, nil
 	}
 	defer conn.Close()
 	trace.complete(model.TraceConnect)
+	trace.complete(model.TraceSendHeaders)
+	trace.complete(model.TraceReceiveHeaders)
 	trace.start(model.TraceReceiveBody)
 	conn.SetReadLimit(maxWebSocketMessageBytes)
 	if call.Socket != nil {
 		timer.Stop()
 		call.Socket.start(call)
 	}
+	wire := buildHop(resp, "", time.Since(started))
 	out := &model.Response{StatusCode: resp.StatusCode, Reason: reason(resp), Proto: "WebSocket",
 		Headers: headers(resp.Header), Cookies: cookies(resp.Cookies()), URL: req.URL, Method: model.MethodGet,
+		Wire:   wire,
 		Events: []model.MessageEvent{{At: time.Now(), Kind: model.MessageInfo, Title: "WebSocket connected"}}}
+	syncWire := func() *model.WireExchange {
+		hops := append([]model.WireHop(nil), wire.Hops...)
+		hops[0].Trace = trace.events()
+		hops[0].Duration = time.Since(started)
+		return &model.WireExchange{Hops: hops}
+	}
 	report := func() {
 		if call.OnUpdate != nil {
 			snapshot := *out
 			snapshot.Events = slices.Clip(out.Events)
 			snapshot.Elapsed = time.Since(started)
 			snapshot.Trace = trace.events()
+			snapshot.Wire = syncWire()
 			call.OnUpdate(&snapshot)
 		}
 	}
@@ -358,7 +422,7 @@ func (w *WebSocket) Send(ctx context.Context, call Call) (*model.Response, error
 	trace.start(model.TraceClosed)
 	conn.Close()
 	trace.complete(model.TraceClosed)
-	out.Elapsed, out.ReceivedAt, out.Trace = time.Since(started), time.Now(), trace.events()
+	out.Elapsed, out.ReceivedAt, out.Trace, out.Wire = time.Since(started), time.Now(), trace.events(), syncWire()
 	// A portable transcript for headless output/export; event bodies are
 	// base64 in JSON so binary and text payloads both round-trip losslessly.
 	out.Body, _ = json.Marshal(out.Events)

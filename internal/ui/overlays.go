@@ -41,6 +41,7 @@ func (o overlays) Build(ctx t.BuildContext) t.Widget {
 		responseSaveOverlay{app: a, visible: overlay == "response-save"},
 		variablesOverlay{app: a, visible: overlay == "variables"},
 		confirmOverlay{app: a, visible: overlay == "confirm"},
+		closeOverlay{app: a, visible: overlay == "close-confirm"},
 		curlOverlay{app: a, visible: overlay == "curl"},
 		envFileOverlay{app: a, visible: overlay == "envfile"},
 		t.Toasts{ID: "toasts", State: a.toasts},
@@ -81,7 +82,19 @@ func (a *App) paletteItems() []t.CommandPaletteItem {
 		{Label: "Send request", Hint: a.keyHint("send-request"), Action: a.run(a.send)},
 		{Label: "New request tab", Hint: a.keyHint("new-request"), Action: a.run(a.newTab)},
 		{Label: "Save request", Hint: a.keyHint("save-request"), Action: a.run(a.saveRequest)},
-		{Label: "Close request tab", Hint: a.keyHint("close-tab"), Action: a.run(func() { a.closeSession(a.active.Peek()) })},
+		{Label: "Close request tab", Hint: a.keyHint("close-tab"), Action: func() {
+			a.run(func() { a.requestCloseSession(a.active.Peek()) })()
+			if id := a.closePromptFocusID(); id != "" {
+				a.palette.SetNextFocusIDOnClose(id)
+			}
+		}},
+	}
+	if len(a.closedTabs) > 0 {
+		items = append(items, t.CommandPaletteItem{
+			Label:  "Reopen closed tab",
+			Hint:   a.keyHint("reopen-tab"),
+			Action: a.run(a.reopenClosedTab),
+		})
 	}
 	if s := a.current(); s != nil && s.preview.Peek() {
 		items = append(items, t.CommandPaletteItem{
@@ -172,7 +185,12 @@ func (a *App) paletteItems() []t.CommandPaletteItem {
 		t.CommandPaletteItem{Label: "Clear history", Action: a.run(a.clearHistory)},
 		t.CommandPaletteItem{Label: "Keyboard shortcuts", Hint: a.keyHint("help"), Action: a.run(func() { a.overlay.Set("help") })},
 		t.CommandPaletteItem{Label: "Open documentation", Description: docsURL, Action: a.run(a.openDocs)},
-		t.CommandPaletteItem{Label: "Quit Posting", Hint: "ctrl+c", Action: t.Quit},
+		t.CommandPaletteItem{Label: "Quit Posting", Hint: "ctrl+c", Action: func() {
+			a.run(a.requestQuit)()
+			if id := a.closePromptFocusID(); id != "" {
+				a.palette.SetNextFocusIDOnClose(id)
+			}
+		}},
 	)
 	return items
 }
@@ -180,17 +198,31 @@ func (a *App) paletteItems() []t.CommandPaletteItem {
 func (a *App) responseCommands() []t.CommandPaletteItem {
 	var items []t.CommandPaletteItem
 	s := a.current()
+	if s != nil && s.phase.Peek() == exchangeFailed && s.wire.Peek() != nil {
+		items = append(items, t.CommandPaletteItem{
+			Label:       "Inspect failed request trace",
+			Description: "View the resolved request and hops recorded before failure",
+			Action: a.run(func() {
+				s.traceState.failedInspect.Set(true)
+				t.RequestFocus(s.traceFocusID())
+			}),
+		})
+	}
 	if s != nil && s.responseImage.Peek() != nil {
 		items = append(items,
 			t.CommandPaletteItem{Label: "Toggle image preview", Hint: "f2", Action: a.run(s.toggleImagePreview)},
+		)
+	}
+	if s != nil && s.response.Peek() != nil {
+		items = append(items,
 			t.CommandPaletteItem{Label: "Save response body…", Description: "Save the original bytes to a file", Action: func() {
 				a.palette.SetNextFocusIDOnClose("response-save-path")
 				a.run(func() { a.openResponseSave(s.response.Peek()) })()
 			}},
 		)
-		if !s.responseAsText.Peek() {
-			return items
-		}
+	}
+	if s != nil && s.responseImage.Peek() != nil && !s.responseAsText.Peek() {
+		return items
 	}
 	return append(items,
 		t.CommandPaletteItem{Label: "Copy response body", Action: a.run(a.copyResponseBody)},
@@ -503,6 +535,7 @@ func (h helpOverlay) Build(ctx t.BuildContext) t.Widget {
 // Save
 
 type saveForm struct {
+	title             t.Signal[string]
 	name              *t.TextInputState
 	file              *t.TextInputState
 	folder            *t.TextInputState
@@ -514,6 +547,7 @@ type saveForm struct {
 
 func newSaveForm() *saveForm {
 	return &saveForm{
+		title:             t.NewSignal(""),
 		name:              t.NewTextInputState(""),
 		file:              t.NewTextInputState(""),
 		folder:            t.NewTextInputState(""),
@@ -525,6 +559,7 @@ func newSaveForm() *saveForm {
 }
 
 func (f *saveForm) prefill(req model.Request, folder string) {
+	f.title.Set("")
 	f.name.SetText(req.Name)
 	f.file.SetText("")
 	f.folder.SetText(folder)
@@ -580,6 +615,7 @@ func (a *App) submitSave() {
 	s.savedAs(req)
 	a.closeOverlay()
 	a.notify("Saved "+path, toastSuccess)
+	a.finishPendingSave()
 }
 
 type saveOverlay struct {
@@ -614,14 +650,18 @@ func (o saveOverlay) Build(ctx t.BuildContext) t.Widget {
 	// The buttons scroll with the fields: pinning them would need a fixed
 	// height, and the dialog should otherwise be as tall as its content.
 	rows = append(rows, field(t.Row{Spacing: 2, MainAlign: t.MainAxisEnd, Style: t.Style{Width: t.Flex(1)}, Children: []t.Widget{
-		t.Button{ID: "save-cancel", Label: "Cancel", OnPress: a.closeOverlay, Click: func(t.MouseEvent) { a.closeOverlay() }},
-		t.Button{ID: "save-submit", Label: "Save", Variant: t.ButtonSuccess, OnPress: a.submitSave, Click: func(t.MouseEvent) { a.submitSave() }},
+		t.Button{ID: "save-cancel", Label: "Cancel", OnPress: a.cancelSave},
+		t.Button{ID: "save-submit", Label: "Save", Variant: t.ButtonSuccess, OnPress: a.submitSave},
 	}}, "save-cancel", "save-submit"))
+	title := f.title.Get()
+	if title == "" {
+		title = "Save request"
+	}
 	return modal{
 		Visible:   o.visible,
-		Title:     "Save request",
+		Title:     title,
 		Width:     t.Cells(72),
-		OnDismiss: a.closeOverlay,
+		OnDismiss: a.cancelSave,
 		Child:     scrollForm{State: f.scroll, Spacing: 1, Rows: rows, Fit: true},
 	}
 }

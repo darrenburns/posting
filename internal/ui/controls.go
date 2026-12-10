@@ -39,10 +39,13 @@ type tabView struct {
 	first t.Signal[int] // Index of the first tab shown
 	// width is the strip's width as of its last paint. Layout doesn't tell
 	// widgets their size while they build, so a probe records it.
-	width int
+	width   int
+	changed t.Signal[int] // rebuilds the strip when its painted width changes
 }
 
-func newTabView() *tabView { return &tabView{first: t.NewSignal(0)} }
+func newTabView() *tabView {
+	return &tabView{first: t.NewSignal(0), changed: t.NewSignal(0)}
+}
 
 // overflowMarkWidth is the width of the ‹ and › marks shown when tabs are
 // scrolled out of view.
@@ -107,6 +110,9 @@ func (s tabStrip) selectKey(key string) {
 		return
 	}
 	s.reveal(key)
+	if key == s.Active {
+		return
+	}
 	if s.OnChange != nil {
 		s.OnChange(key)
 	}
@@ -176,6 +182,7 @@ func (s tabStrip) Build(ctx t.BuildContext) t.Widget {
 	focused := ctx.IsFocused(s)
 	first := 0
 	if s.View != nil && len(s.Tabs) > 0 {
+		s.View.changed.Get()
 		first = min(s.View.first.Get(), len(s.Tabs)-1)
 		if s.View.width > 0 && s.fits(0, len(s.Tabs)-1) {
 			first = 0 // Widened since it last scrolled.
@@ -266,7 +273,12 @@ func (p widthProbe) GetContentDimensions() (t.Dimension, t.Dimension) {
 }
 
 func (p widthProbe) Build(ctx t.BuildContext) t.Widget { return p }
-func (p widthProbe) Render(ctx *t.RenderContext)       { p.view.width = ctx.Width }
+func (p widthProbe) Render(ctx *t.RenderContext) {
+	if ctx.Width != p.view.width {
+		p.view.width = ctx.Width
+		t.Dispatch(func() { p.view.changed.Set(p.view.changed.Peek() + 1) })
+	}
+}
 
 // tabLabel is one clickable tab. Its ID lets the jump map label it.
 type tabLabel struct {

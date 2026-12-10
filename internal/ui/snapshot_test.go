@@ -224,6 +224,23 @@ func TestSnapshotOverlays(tt *testing.T) {
 	t.AssertSnapshotNamed(tt, "Overlay_confirm_light", app, snapW, snapH, "Light confirmation has a legible title and the same styling as other dialogs")
 
 	app = testApp()
+	app.openRequest(sampleRequest(tt, "List users"))
+	app.current().url.SetText("https://api.example.com/v2/users")
+	app.current().urlEdited()
+	app.requestCloseSession(app.active.Peek())
+	t.AssertSnapshotNamed(tt, "Overlay_close_confirm", app, snapW, snapH, "Closing a tab with unsaved changes asks to save, discard or cancel, with Save focused")
+
+	app = testApp()
+	app.openRequest(sampleRequest(tt, "List users"))
+	app.current().url.SetText("https://api.example.com/v2/users")
+	app.current().urlEdited()
+	app.newTab()
+	app.current().url.SetText("https://api.example.com/drafts")
+	app.current().urlEdited()
+	app.requestQuit()
+	t.AssertSnapshotNamed(tt, "Overlay_close_confirm_quit", app, snapW, snapH, "Quitting with several unsaved tabs lists them, with Save all and Discard all")
+
+	app = testApp()
 	app.notify("Saved List users", toastSuccess)
 	t.AssertSnapshotNamed(tt, "Overlay_toast", app, snapW, snapH, "Success notification using Terma's toast stack")
 }

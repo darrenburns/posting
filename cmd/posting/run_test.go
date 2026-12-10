@@ -311,7 +311,7 @@ func TestRunRejectsInvalidInputBeforeSending(t *testing.T) {
 			t.Fatalf("invalid input accepted: %+v", report)
 		}
 	}
-	for _, args := range [][]string{{}, {""}, {"a", "b"}, {"--unknown"}, {"--env"}, {"--collection="}, {"--json=false"}} {
+	for _, args := range [][]string{{}, {""}, {"a", "b"}, {"--unknown"}, {"--env"}, {"--collection="}, {"--json=false"}, {"--var"}, {"--var", "NOEQUALS"}, {"--var", "=value"}, {"--var", "1BAD=value"}, {"--var", "BAD-NAME=value"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(append([]string{"run"}, args...), &stdout, &stderr); code != 2 {
 			t.Fatalf("%v exited %d, want 2: %s", args, code, &stderr)
@@ -389,5 +389,86 @@ func TestRunFailsForTruncatedHTTPBody(t *testing.T) {
 	if code != 1 || !strings.Contains(stdout.String(), "FAILED large.posting.yaml: 200 Stream interrupted") ||
 		!strings.Contains(stdout.String(), "0 passed, 1 failed, 0 skipped") {
 		t.Fatalf("run exited %d: %s / %s", code, &stdout, &stderr)
+	}
+}
+
+func TestRunInlineVarOverrides(t *testing.T) {
+	dir := runTestDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/first":
+			fmt.Fprintf(w, `{"got":{"host":%q,"token":%q,"scoped":%q,"empty":%q,"eq":%q},"next":"captured"}`,
+				r.Header.Get("X-Host"), r.Header.Get("X-Token"), r.Header.Get("X-Scoped"), r.Header.Get("X-Empty"), r.Header.Get("X-Eq"))
+		case "/second":
+			fmt.Fprintf(w, `{"token":%q}`, r.Header.Get("X-Token"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	writeRunFile(t, dir, "posting.env", "BASE="+server.URL+"\nHOST=from-env\nTOKEN=env-token\nEMPTY=non-empty\n")
+	writeRunFile(t, dir, "01-first.posting.yaml", `url: ${BASE}/first
+headers:
+  - name: X-Host
+    value: ${HOST}
+  - name: X-Token
+    value: ${TOKEN}
+  - name: X-Scoped
+    value: ${SCOPED}
+  - name: X-Empty
+    value: ${EMPTY}
+  - name: X-Eq
+    value: ${EQ}
+variable_scope:
+  variables:
+    SCOPED: from-scope
+captures:
+  TOKEN: next
+`)
+	writeRunFile(t, dir, "02-second.posting.yaml", `url: ${BASE}/second
+headers:
+  - name: X-Token
+    value: ${TOKEN}
+`)
+
+	report := runJSON(t, 0,
+		dir,
+		"--var", "HOST=first-override",
+		"-v", "HOST=cli-host",
+		"--var=TOKEN=cli-token",
+		"-v=SCOPED=cli-scoped",
+		"--var", "EMPTY=",
+		"--var", "EQ=a=b=c",
+	)
+	if report.Passed != 2 || report.Failed != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+	var first struct {
+		Got map[string]string `json:"got"`
+	}
+	if err := json.Unmarshal([]byte(report.Results[0].Response.Body), &first); err != nil {
+		t.Fatalf("decode first body: %v", err)
+	}
+	want := map[string]string{
+		"host":   "cli-host",
+		"token":  "cli-token",
+		"scoped": "cli-scoped",
+		"empty":  "",
+		"eq":     "a=b=c",
+	}
+	if !reflect.DeepEqual(first.Got, want) {
+		t.Fatalf("first headers = %+v, want %+v", first.Got, want)
+	}
+	// Response captures from an earlier request still override --var for subsequent requests.
+	var second struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(report.Results[1].Response.Body), &second); err != nil {
+		t.Fatalf("decode second body: %v", err)
+	}
+	if second.Token != "captured" {
+		t.Fatalf("second token = %q, want %q", second.Token, "captured")
 	}
 }

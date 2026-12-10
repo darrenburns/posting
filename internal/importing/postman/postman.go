@@ -36,6 +36,14 @@ type node struct {
 	Event                   []json.RawMessage
 	ProtocolProfileBehavior json.RawMessage
 }
+type formPart struct {
+	Key         string
+	Value       *string
+	Src         json.RawMessage
+	Type        string
+	ContentType string `json:"contentType"`
+	Disabled    bool
+}
 type request struct {
 	Method      string
 	URL         json.RawMessage
@@ -45,8 +53,12 @@ type request struct {
 	Body        *struct {
 		Mode       string
 		Raw        string
-		URLEncoded []pair `json:"urlencoded"`
-		GraphQL    struct {
+		URLEncoded []pair     `json:"urlencoded"`
+		FormData   []formPart `json:"formdata"`
+		File       struct {
+			Src string
+		}
+		GraphQL struct {
 			Query     string
 			Variables json.RawMessage
 		}
@@ -158,7 +170,7 @@ func (p *parser) variables(in []variable, where string) []model.Variable {
 			p.warn(where, "variable %q cannot be represented as a Posting variable; references remain literal", name)
 			continue
 		}
-		value := p.template(scalar(v.Value), nil, where)
+		value := p.template(scalar(v.Value), nil, where, false)
 		if i, ok := index[name]; ok {
 			out[i].Value = value
 			continue
@@ -281,7 +293,7 @@ func (p *parser) convert(raw, inherited json.RawMessage, scope map[string]string
 		return req, fmt.Errorf("HTTP method %q is not supported by Posting", in.Method)
 	}
 	scope = p.scopedAliases(scope)
-	transform := func(s string) string { return p.template(s, scope, where) }
+	transform := func(s string) string { return p.template(s, scope, where, true) }
 	if err := p.readURL(&req, in.URL, transform, where); err != nil {
 		return req, err
 	}
@@ -338,6 +350,35 @@ func (p *parser) convert(raw, inherited json.RawMessage, scope map[string]string
 			}
 		case "urlencoded":
 			req.Body = model.Body{Type: model.BodyForm, Form: convertPairs(in.Body.URLEncoded, transform, false), ContentType: "application/x-www-form-urlencoded"}
+		case "formdata":
+			parts := make([]model.Part, 0, len(in.Body.FormData))
+			for _, item := range in.Body.FormData {
+				name := transform(item.Key)
+				ct := transform(item.ContentType)
+				enabled := !item.Disabled
+				if strings.EqualFold(item.Type, "file") {
+					srcs, err := formFilePaths(item.Src)
+					if err != nil {
+						return req, fmt.Errorf("invalid formdata file src: %w", err)
+					}
+					if len(srcs) == 0 {
+						parts = append(parts, model.Part{Type: model.PartFile, Name: name, ContentType: ct, Enabled: enabled})
+						continue
+					}
+					for _, src := range srcs {
+						parts = append(parts, model.Part{Type: model.PartFile, Name: name, File: transform(src), ContentType: ct, Enabled: enabled})
+					}
+					continue
+				}
+				val := ""
+				if item.Value != nil {
+					val = transform(*item.Value)
+				}
+				parts = append(parts, model.Part{Type: model.PartText, Name: name, Value: val, ContentType: ct, Enabled: enabled})
+			}
+			req.Body = model.Body{Type: model.BodyMultipart, Multipart: parts}
+		case "file":
+			req.Body = model.Body{Type: model.BodyFile, File: transform(in.Body.File.Src)}
 		case "graphql":
 			if req.Method != model.MethodPost {
 				p.warn(where, "GraphQL request uses %s; Posting sends GraphQL requests as POST", req.Method)
@@ -347,7 +388,7 @@ func (p *parser) convert(raw, inherited json.RawMessage, scope map[string]string
 				Variables: transform(graphQLVariables(in.Body.GraphQL.Variables)),
 			}
 		default:
-			p.warn(where, "body mode %q is unsupported; body omitted (multipart/files require manual conversion)", in.Body.Mode)
+			p.warn(where, "body mode %q is unsupported; body omitted", in.Body.Mode)
 		}
 	}
 	a := inherited
@@ -585,6 +626,42 @@ func (p *parser) readAuth(req *model.Request, raw json.RawMessage, transform fun
 		}
 	case "bearer":
 		req.Auth = model.Auth{Type: model.AuthBearer, Token: transform(attrs["token"])}
+	case "oauth2":
+		grant := strings.TrimSpace(attrs["grant_type"])
+		var mappedGrant string
+		switch grant {
+		case "authorization_code", "authorization_code_with_pkce":
+			mappedGrant = "authorization_code"
+		case "client_credentials":
+			mappedGrant = "client_credentials"
+		default:
+			if grant == "" {
+				p.warn(where, "OAuth 2.0 grant_type is missing; configure authentication manually")
+			} else {
+				p.warn(where, "OAuth 2.0 grant_type %q is unsupported; configure authentication manually", grant)
+			}
+			return nil
+		}
+		clientAuth := "client_secret_post"
+		if strings.EqualFold(strings.TrimSpace(attrs["client_authentication"]), "header") {
+			clientAuth = "client_secret_basic"
+		}
+		if strings.EqualFold(strings.TrimSpace(attrs["addTokenTo"]), "queryParams") {
+			p.warn(where, "OAuth 2.0 tokens in query parameters are not supported; Posting sends tokens in the Authorization header")
+		}
+		oauth := model.OAuth2{
+			GrantType:    mappedGrant,
+			TokenURL:     transform(attrs["accessTokenUrl"]),
+			ClientID:     transform(attrs["clientId"]),
+			ClientSecret: transform(attrs["clientSecret"]),
+			Scope:        transform(attrs["scope"]),
+			ClientAuth:   clientAuth,
+		}
+		if mappedGrant == "authorization_code" {
+			oauth.AuthorizationURL = transform(attrs["authUrl"])
+			oauth.RedirectURI = transform(attrs["redirect_uri"])
+		}
+		req.Auth = model.Auth{Type: model.AuthOAuth2, OAuth2: oauth}
 	case "apikey":
 		kv := model.KeyValue{Name: transform(attrs["key"]), Value: transform(attrs["value"]), Enabled: true}
 		if kv.Name == "" && kv.Value == "" {
@@ -632,7 +709,7 @@ func (p *parser) readAuth(req *model.Request, raw json.RawMessage, transform fun
 
 // template escapes literal dollars before translating Postman's double braces.
 // Local overrides are expanded in isolation; root defaults remain editable.
-func (p *parser) template(s string, local map[string]string, where string) string {
+func (p *parser) template(s string, local map[string]string, where string, allowGenerated bool) string {
 	s = p.expand(s, local, map[string]bool{}, where)
 	s = strings.ReplaceAll(s, "$", "$$")
 	return reference.ReplaceAllStringFunc(s, func(ref string) string {
@@ -640,9 +717,38 @@ func (p *parser) template(s string, local map[string]string, where string) strin
 		if identifier.MatchString(name) {
 			return "${" + name + "}"
 		}
+		if allowGenerated {
+			if gen, ok := importing.GeneratedVariable(strings.ReplaceAll(name, "$$", "$")); ok {
+				return gen
+			}
+		}
 		p.warn(where, "variable reference %q is unsupported (dynamic, vault, or non-identifier name); left literal", strings.ReplaceAll(ref, "$$", "$"))
 		return ref
 	})
+}
+
+func formFilePaths(raw json.RawMessage) ([]string, error) {
+	if !present(raw) {
+		return nil, nil
+	}
+	var single string
+	if json.Unmarshal(raw, &single) == nil {
+		if single == "" {
+			return nil, nil
+		}
+		return []string{single}, nil
+	}
+	var multi []string
+	if err := json.Unmarshal(raw, &multi); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range multi {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // expand is deliberately bounded: cycles or exponentially growing templates in

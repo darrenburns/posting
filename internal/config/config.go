@@ -73,6 +73,21 @@ type Settings struct {
 	NerdFonts *bool `yaml:"nerd_fonts"`
 	// RemoteControl lets `posting remote` drive the running app.
 	RemoteControl RemoteControlSettings `yaml:"remote_control"`
+	// Tabs controls tab closing and unsaved-changes confirmation.
+	Tabs TabsSettings `yaml:"tabs"`
+}
+
+type TabsSettings struct {
+	// ConfirmClose controls when closing a tab or quitting prompts for unsaved
+	// changes: "always", "collection" (only requests saved in the collection),
+	// or "never".
+	ConfirmClose string `yaml:"confirm_close"`
+	// ConfirmQuit prompts before quitting when tabs have unsaved changes or
+	// active streams.
+	ConfirmQuit bool `yaml:"confirm_quit"`
+	// ConfirmActiveStreams prompts before closing a tab or quitting while a
+	// WebSocket, gRPC stream or live SSE stream is active.
+	ConfirmActiveStreams bool `yaml:"confirm_active_streams"`
 }
 
 type RemoteControlSettings struct {
@@ -154,6 +169,7 @@ func Defaults() Settings {
 		Keymap:               map[string]string{},
 		Spacing:              "standard",
 		RemoteControl:        RemoteControlSettings{Enabled: true},
+		Tabs:                 TabsSettings{ConfirmClose: "always", ConfirmQuit: true, ConfirmActiveStreams: true},
 	}
 }
 
@@ -290,6 +306,7 @@ func (s *Settings) validate() []string {
 	check("focus.on_startup", &s.Focus.OnStartup, "url", "", "url", "method", "collection")
 	check("focus.on_response", &s.Focus.OnResponse, "", "", "body", "tabs")
 	check("focus.on_request_open", &s.Focus.OnRequestOpen, "", "", "headers", "body", "query", "info", "url", "method", "path")
+	check("tabs.confirm_close", &s.Tabs.ConfirmClose, d.Tabs.ConfirmClose, "always", "collection", "never")
 	return warnings
 }
 

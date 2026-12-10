@@ -558,6 +558,8 @@ func (p *parser) body(r *model.Request, body object, context string) {
 	} else if !isJSON(media) {
 		if _, exists := content["application/x-www-form-urlencoded"]; exists {
 			media = "application/x-www-form-urlencoded"
+		} else if _, exists := content["multipart/form-data"]; exists {
+			media = "multipart/form-data"
 		}
 	}
 	if len(content) > 1 {
@@ -565,8 +567,12 @@ func (p *parser) body(r *model.Request, body object, context string) {
 	}
 	definition := obj(content[media])
 	value, present := p.example(definition, context+" body")
+	if mediaType(media) == "multipart/form-data" {
+		p.multipartBody(r, definition, value, present, context)
+		return
+	}
 	if strings.HasPrefix(mediaType(media), "multipart/") {
-		p.warn("%s: multipart bodies are not supported; body omitted", context)
+		p.warn("%s: %s bodies are not supported; body omitted", context, media)
 		return
 	}
 	if !present {
@@ -618,6 +624,90 @@ func (p *parser) body(r *model.Request, body object, context string) {
 		p.warn("%s: wildcard body media type %s needs manual selection", context, media)
 	}
 	r.Body = model.Body{Type: model.BodyRaw, ContentType: media, Raw: raw}
+}
+
+func (p *parser) multipartBody(r *model.Request, definition object, value any, present bool, context string) {
+	var props object
+	if definition["schema"] != nil {
+		schema := p.resolve(definition["schema"], context+" body schema")
+		props = obj(schema["properties"])
+	}
+	values, hasObj := value.(object)
+	if !hasObj && len(props) == 0 {
+		p.warn("%s: multipart/form-data body requires an object schema or example; body omitted", context)
+		return
+	}
+	namesMap := object{}
+	for k := range props {
+		namesMap[k] = true
+	}
+	if hasObj {
+		for k := range values {
+			namesMap[k] = true
+		}
+	}
+	if !present && len(props) == 0 {
+		p.warn("%s: request body has no usable example or default; body needs editing", context)
+	}
+	r.Options.SubstituteBodyVariables = false
+	encoding := obj(definition["encoding"])
+	parts := make([]model.Part, 0, len(namesMap))
+	hasFiles := false
+	for _, name := range keys(namesMap) {
+		var propSchema object
+		if props[name] != nil {
+			propSchema = p.resolve(props[name], context+" body property "+name)
+		}
+		partCT := str(obj(encoding[name])["contentType"])
+		if p.isBinarySchema(propSchema, context+" body property "+name) {
+			parts = append(parts, model.Part{Type: model.PartFile, Name: name, ContentType: partCT, Enabled: true})
+			hasFiles = true
+			continue
+		}
+		var text string
+		if hasObj {
+			if v, ok := values[name]; ok {
+				if s, isScalar := scalar(v); isScalar {
+					text = s
+				} else {
+					encoded, ok := p.encodeJSON(v, false)
+					if !ok {
+						return
+					}
+					text = encoded
+					if partCT == "" {
+						partCT = "application/json"
+					}
+				}
+			}
+		}
+		parts = append(parts, model.Part{Type: model.PartText, Name: name, Value: text, ContentType: partCT, Enabled: true})
+	}
+	r.Body = model.Body{Type: model.BodyMultipart, Multipart: parts}
+	if hasFiles {
+		p.warn("%s: multipart file part(s) need local file paths configured before sending", context)
+	}
+	_ = p.checkRequestBudget(r)
+}
+
+func (p *parser) isBinarySchema(schema object, context string) bool {
+	if len(schema) == 0 {
+		return false
+	}
+	if str(schema["format"]) == "binary" {
+		return true
+	}
+	if str(schema["contentMediaType"]) != "" {
+		enc := strings.ToLower(str(schema["contentEncoding"]))
+		if enc == "" || enc == "binary" {
+			return true
+		}
+	}
+	if str(schema["type"]) == "array" && schema["items"] != nil {
+		items := p.resolve(schema["items"], context+" items")
+		return str(items["format"]) == "binary" || (str(items["contentMediaType"]) != "" && (str(items["contentEncoding"]) == "" || strings.EqualFold(str(items["contentEncoding"]), "binary")))
+	}
+	return false
 }
 
 // Explicit style/explode/allowReserved select parameter serialization. Without

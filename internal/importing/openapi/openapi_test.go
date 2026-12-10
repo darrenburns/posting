@@ -146,7 +146,7 @@ x-array:
 
 func TestDiagnostics(t *testing.T) {
 	cases := []struct{ name, operation, want string }{
-		{"multipart", `"requestBody":{"content":{"multipart/form-data":{"example":{"file":"x"}}}}`, "multipart bodies"},
+		{"multipart_mixed", `"requestBody":{"content":{"multipart/mixed":{"example":{"file":"x"}}}}`, "multipart/mixed bodies"},
 		{"delimited", `"parameters":[{"name":"tags","in":"query","explode":false,"example":["a","b"]}]`, "unsupported form serialization"},
 		{"reserved", `"parameters":[{"name":"tags","in":"query","allowReserved":true,"example":"a/b"}]`, "allowReserved"},
 		{"oauth", `"security":[{"oauth":[]}]`, "authentication needs manual"},
@@ -312,5 +312,101 @@ func TestOfficialFixtures(t *testing.T) {
 			t.Fatalf("%s: no requests", name)
 		}
 		t.Logf("%s: %d requests, %d diagnostics", name, len(result.Requests), len(result.Warnings))
+	}
+}
+
+func TestMultipartFormDataAndOAuth2Import(t *testing.T) {
+	spec := []byte(`openapi: 3.1.0
+servers: [{url: https://api.example.com}]
+paths:
+  /upload:
+    post:
+      summary: Upload file
+      security:
+        - oauthCode: [openid, profile]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  example: Quarterly report
+                meta:
+                  type: object
+                  example: {team: finance}
+                document:
+                  type: string
+                  format: binary
+            encoding:
+              document:
+                contentType: application/pdf
+  /service:
+    get:
+      summary: Service ping
+      security:
+        - oauthClient: [metrics:read]
+components:
+  securitySchemes:
+    oauthCode:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://id.example.com/authorize
+          tokenUrl: https://id.example.com/token
+          scopes:
+            openid: OpenID
+            profile: Profile
+    oauthClient:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://id.example.com/token
+          scopes:
+            metrics:read: Read metrics
+`)
+	result, err := Parse(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Requests) != 2 {
+		t.Fatalf("got %d requests", len(result.Requests))
+	}
+	var upload, svc model.Request
+	for _, r := range result.Requests {
+		if r.Name == "Upload file" {
+			upload = r
+		} else {
+			svc = r
+		}
+	}
+	if upload.Body.Type != model.BodyMultipart || len(upload.Body.Multipart) != 3 {
+		t.Fatalf("multipart body = %+v", upload.Body)
+	}
+	// Sorted by property name: document, meta, title
+	if upload.Body.Multipart[0] != (model.Part{Type: model.PartFile, Name: "document", ContentType: "application/pdf", Enabled: true}) {
+		t.Fatalf("document part = %+v", upload.Body.Multipart[0])
+	}
+	if upload.Body.Multipart[1] != (model.Part{Type: model.PartText, Name: "meta", Value: `{"team":"finance"}`, ContentType: "application/json", Enabled: true}) {
+		t.Fatalf("meta part = %+v", upload.Body.Multipart[1])
+	}
+	if upload.Body.Multipart[2] != (model.Part{Type: model.PartText, Name: "title", Value: "Quarterly report", Enabled: true}) {
+		t.Fatalf("title part = %+v", upload.Body.Multipart[2])
+	}
+	if upload.Auth.Type != model.AuthOAuth2 || upload.Auth.OAuth2.GrantType != "authorization_code" || upload.Auth.OAuth2.Scope != "openid profile" || upload.Auth.OAuth2.AuthorizationURL != "https://id.example.com/authorize" {
+		t.Fatalf("upload oauth = %+v", upload.Auth)
+	}
+	if svc.Auth.Type != model.AuthOAuth2 || svc.Auth.OAuth2.GrantType != "client_credentials" || svc.Auth.OAuth2.Scope != "metrics:read" || svc.Auth.OAuth2.TokenURL != "https://id.example.com/token" {
+		t.Fatalf("svc oauth = %+v", svc.Auth)
+	}
+	for _, r := range result.Requests {
+		raw, err := collection.MarshalRequest(r)
+		if err != nil {
+			t.Fatalf("marshal %s: %v", r.Name, err)
+		}
+		if _, err := collection.ParseRequest(raw, r.File); err != nil {
+			t.Fatalf("parse %s: %v", r.Name, err)
+		}
 	}
 }

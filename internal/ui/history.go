@@ -99,7 +99,28 @@ func (a *App) Close() error {
 	return nil
 }
 
+// The session wire map is only touched on the UI goroutine: sends complete,
+// history jobs finish and history entries open through dispatch, so it needs
+// no lock.
+func (a *App) setSessionWire(id int64, wire *model.WireExchange) {
+	if wire != nil {
+		a.sessionWire[id] = wire
+	}
+}
+
+func (a *App) pruneSessionWire(keep map[int64]int) {
+	for id := range a.sessionWire {
+		if _, ok := keep[id]; !ok {
+			delete(a.sessionWire, id)
+		}
+	}
+}
+
 func (a *App) queueHistory(change historyChange, after func()) {
+	a.queueHistoryWithEntries(change, nil, after)
+}
+
+func (a *App) queueHistoryWithEntries(change historyChange, beforeSet func([]model.HistoryEntry), after func()) {
 	dispatch := a.dispatch
 	err := a.historyStore.enqueue(historyJob{
 		apply: change,
@@ -114,6 +135,9 @@ func (a *App) queueHistory(change historyChange, after func()) {
 					a.notify("Couldn't save history: "+err.Error(), toastError)
 					return
 				}
+				if beforeSet != nil {
+					beforeSet(entries)
+				}
 				a.setHistory(entries)
 				if after != nil {
 					after()
@@ -127,12 +151,28 @@ func (a *App) queueHistory(change historyChange, after func()) {
 }
 
 func (a *App) appendHistory(entry model.HistoryEntry) {
+	var wire *model.WireExchange
+	if entry.Response != nil {
+		wire = entry.Response.Wire
+	}
 	if a.historyStore != nil {
-		a.queueHistory(func(store HistoryStore) ([]model.HistoryEntry, error) { return store.Append(entry) }, nil)
+		sentAt := entry.SentAt
+		a.queueHistoryWithEntries(func(store HistoryStore) ([]model.HistoryEntry, error) { return store.Append(entry) }, func(entries []model.HistoryEntry) {
+			if wire == nil {
+				return
+			}
+			for _, e := range entries {
+				if e.SentAt.Equal(sentAt) {
+					a.setSessionWire(e.ID, wire)
+					return
+				}
+			}
+		}, nil)
 		return
 	}
 	a.nextHistoryID++
 	entry.ID = a.nextHistoryID
+	a.setSessionWire(entry.ID, wire)
 	a.setHistory(append([]model.HistoryEntry{entry}, a.history.Peek()...))
 }
 
@@ -146,6 +186,7 @@ func (a *App) setHistory(entries []model.HistoryEntry) {
 	for i, entry := range entries {
 		indices[entry.ID] = i
 	}
+	a.pruneSessionWire(indices)
 	remap := func(i int) (int, bool) {
 		if i < 0 || i >= len(old) {
 			return 0, false
