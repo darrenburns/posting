@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlparse, urlunparse
 
 from rich.console import Console
 
 from posting.collection import (
+    VALID_HTTP_METHODS,
     APIInfo,
     Auth,
     Collection,
@@ -16,22 +17,23 @@ from posting.collection import (
     QueryParam,
     RequestBody,
     RequestModel,
-    VALID_HTTP_METHODS,
 )
 from posting.yaml import Loader, load
 
 
 def sanitize_variables(string: str) -> str:
-    """Converts variable names like base_url, userId, or user-id to uppercase with underscores."""
-    underscore_case = re.sub(r"(?<!^)(?=[A-Z])", "_", string)
+    """Convert variable names like base_url, userId, or user-id to UPPER_SNAKE_CASE."""
+    underscore_case = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", string)
+    underscore_case = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", underscore_case)
     underscore_case = re.sub(r"[^A-Za-z0-9_]+", "_", underscore_case)
+    underscore_case = re.sub(r"_+", "_", underscore_case).strip("_")
     return underscore_case.upper()
 
 
 def sanitize_str(string: str | None) -> str:
     """Replaces Insomnia template tags {{ _.variable }} or {{ variable }} with $VARIABLE."""
     if not string:
-        return "" if string is not None else ""
+        return ""
 
     def replace_match(match: re.Match[str]) -> str:
         value = match.group(1)
@@ -143,7 +145,12 @@ def format_request(name: str, item: dict[str, Any]) -> RequestModel:
         text = body_data.get("text")
         params = body_data.get("params")
 
-        if "application/x-www-form-urlencoded" in mime_type or (
+        if "multipart/form-data" in mime_type:
+            Console().print(
+                f"Skipping unsupported multipart/form-data body for request {name!r}.",
+                style="yellow",
+            )
+        elif "application/x-www-form-urlencoded" in mime_type or (
             text is None and params is not None
         ):
             form_data: list[FormItem] = []
@@ -160,7 +167,7 @@ def format_request(name: str, item: dict[str, Any]) -> RequestModel:
                         )
                     )
             posting_request.body = RequestBody(form_data=form_data)
-        elif text is not None and "multipart/form-data" not in mime_type:
+        elif text is not None:
             posting_request.body = RequestBody(content=sanitize_str(str(text)))
     elif isinstance(body_data, str) and body_data.strip():
         posting_request.body = RequestBody(content=sanitize_str(body_data))
@@ -218,9 +225,7 @@ def _is_folder(item: dict[str, Any]) -> bool:
     meta_id = str((item.get("meta") or {}).get("id") or "")
     if meta_id.startswith("fld_"):
         return True
-    if "method" not in item and "url" not in item and "children" in item:
-        return True
-    return False
+    return "method" not in item and "url" not in item and "children" in item
 
 
 def process_item(
@@ -331,7 +336,7 @@ def create_env_file(
                 val = (
                     ""
                     if getattr(item, "value", None) is None
-                    else str(getattr(item, "value"))
+                    else str(item.value)
                 )
                 env_content.append(f"{sanitize_variables(str(item.key))}={val}")
             elif isinstance(item, tuple) and len(item) == 2:

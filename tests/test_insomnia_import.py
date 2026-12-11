@@ -1,17 +1,12 @@
 from pathlib import Path
+
 from click.testing import CliRunner
 
 from posting.__main__ import cli
-
 from posting.collection import (
-    Collection,
     FormItem,
     Header,
-    Options,
     QueryParam,
-    RequestBody,
-    RequestModel,
-    Scripts,
 )
 from posting.importing.insomnia import (
     create_env_file,
@@ -27,12 +22,16 @@ def test_sanitize_variables():
     assert sanitize_variables("userId") == "USER_ID"
     assert sanitize_variables("user-id") == "USER_ID"
     assert sanitize_variables("API_TOKEN") == "API_TOKEN"
+    assert sanitize_variables("apiEndpoint") == "API_ENDPOINT"
+    assert sanitize_variables("getHTTPResponse") == "GET_HTTP_RESPONSE"
 
 
 def test_sanitize_str():
     assert sanitize_str("{{ _.base_url }}/users") == "$BASE_URL/users"
     assert sanitize_str("{{ base_url }}/users") == "$BASE_URL/users"
     assert sanitize_str("{{  _.userId  }}") == "$USER_ID"
+    assert sanitize_str("{{ _.apiEndpoint }}/v1") == "$API_ENDPOINT/v1"
+    assert sanitize_str("{{ _.API_TOKEN }}") == "$API_TOKEN"
     assert sanitize_str("Bearer {{ _.token }}") == "Bearer $TOKEN"
     assert sanitize_str(None) == ""
     # Dynamic expression tags are left unchanged
@@ -46,18 +45,9 @@ def test_import_insomnia_spec():
         output_path="test/output/insomnia",
     )
 
-    expected_base_options = Options(
-        follow_redirects=True,
-        verify_ssl=True,
-        attach_cookies=True,
-        proxy_url="",
-        timeout=5.0,
-    )
-    expected_scripts = Scripts(setup=None, on_request=None, on_response=None)
-
     assert collection.name == "Test API"
     assert collection.path == Path("test/output/insomnia")
-    assert collection.readme == "# Test API\n\nA test API collection from Insomnia\n\nVersion: 5.1\n\n"
+    assert collection.readme == "# Test API\n\nA test API collection from Insomnia\n\nVersion: 5.1"
 
     # Verify top-level request (Ping)
     assert len(collection.requests) == 1
@@ -165,6 +155,8 @@ def test_create_env_file(tmp_path: Path):
     env_vars = {
         "base_url": "http://localhost:8080",
         "api_key": "secret123",
+        "apiEndpoint": "https://api.example.com",
+        "API_TOKEN": "tok-123",
         "debug": "true",
     }
     env_file = create_env_file(tmp_path, "local.env", env_vars)
@@ -173,6 +165,8 @@ def test_create_env_file(tmp_path: Path):
     content = env_file.read_text()
     assert "BASE_URL=http://localhost:8080" in content
     assert "API_KEY=secret123" in content
+    assert "API_ENDPOINT=https://api.example.com" in content
+    assert "API_TOKEN=tok-123" in content
     assert "DEBUG=true" in content
 
 
@@ -195,14 +189,14 @@ def test_import_insomnia_cli(tmp_path: Path):
 
     # Check files created on disk
     assert (output_dir / "Ping.posting.yaml").exists()
-    assert (output_dir / "Users" / "GetUsers.posting.yaml").exists()
-    assert (output_dir / "Users" / "User Details" / "CreateUser.posting.yaml").exists()
+    assert (output_dir / "Users" / "Get Users.posting.yaml").exists()
+    assert (output_dir / "Users" / "User Details" / "Create User.posting.yaml").exists()
     assert (output_dir / "base.env").exists()
     assert (output_dir / "local.env").exists()
     assert (output_dir / "production.env").exists()
 
 
-def test_import_insomnia_multipart_ignored():
+def test_import_insomnia_multipart_ignored(capsys):
     item = {
         "name": "Upload File",
         "method": "POST",
@@ -216,6 +210,8 @@ def test_import_insomnia_multipart_ignored():
     }
     request = format_request("Upload File", item)
     assert request.body is None
+    captured = capsys.readouterr()
+    assert "Skipping unsupported multipart/form-data body" in captured.out
 
 
 def test_import_insomnia_disabled_auth():
