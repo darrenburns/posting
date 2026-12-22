@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- Keep valid settings from `config.yaml` when another setting has an invalid type.
+
 ## 3.0.0-beta.1 [15th October 2026]
 
 ### Added
