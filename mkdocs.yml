@@ -15,7 +15,6 @@ theme:
   features:
     - search.suggest
     - search.highlight
-    - header.autohide
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.footer
@@ -23,12 +22,10 @@ theme:
 extra_css:
   - stylesheets/palettes.css
   - stylesheets/theme.css
-  - stylesheets/terminal.css
   - stylesheets/home-palettes.css
   - stylesheets/screens.css
 extra_javascript:
   - javascripts/palette.js
-  - javascripts/commands.js
 exclude_docs: |
   overrides/
   scripts/
@@ -87,4 +84,4 @@ extra:
       link: https://x.com/_darrenburns
     - icon: fontawesome/brands/github
       link: https://github.com/darrenburns
-copyright: Copyright &copy; 2024 Darren Burns
+copyright: Copyright &copy; 2026 Darren Burns

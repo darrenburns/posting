@@ -1,3 +1,8 @@
+---
+# List the releases in the sidebar, without the headings inside each one.
+toc: sections
+---
+
 ## 3.0.0-beta.1 [15th October 2026]
 
 ### Added
