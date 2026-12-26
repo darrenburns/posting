@@ -26,6 +26,7 @@ Some notable features include:
 - import from OpenAPI, Postman and Bruno
 - a command palette for quickly accessing functionality
 - `posting remote`, so coding agents like Claude Code and Codex can send requests through the Posting you have open while you watch
+- In Posting 3, [`posting run api/health.posting.yaml --json`](https://posting.sh/guide/running/) runs a single saved request by file path without opening the TUI
 
 ## Jump mode
 
