@@ -1,3 +1,8 @@
+---
+# List the releases in the sidebar, without the headings inside each one.
+toc: sections
+---
+
 ## [Unreleased]
 
 ### Fixed

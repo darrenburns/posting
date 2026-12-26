@@ -79,9 +79,6 @@
   width: 100%;
   margin: 1.5em 0;
   max-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 0.4em;
 }
 
 .md-typeset figure.screen .tui {
@@ -92,10 +89,9 @@
 .md-typeset figure.screen figcaption {
   max-width: none;
   margin: 0;
-  padding: 0.5em 1em;
+  padding-top: 0.6em;
   font-size: 0.75rem;
   font-style: normal;
   text-align: left;
   color: var(--muted);
-  border-top: 1px solid var(--border);
 }
