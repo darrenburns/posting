@@ -2,6 +2,7 @@
 
 {% block extrahead %}
 {{ super() }}
+<link rel="stylesheet" href="{{ 'stylesheets/terminal.css' | url }}">
 <link rel="stylesheet" href="{{ 'stylesheets/home.css' | url }}">
 {% endblock %}
 
@@ -10,14 +11,12 @@
 {% include "partials/home-body.html" %}
 {% endblock %}
 
-{# The homepage draws its own status line. #}
-{% block statusline %}{% endblock %}
-
 {% block content %}{% endblock %}
 
 {% block footer %}{% endblock %}
 
 {% block scripts %}
 {{ super() }}
+<script src="{{ 'javascripts/commands.js' | url }}"></script>
 <script src="{{ 'javascripts/home.js' | url }}"></script>
 {% endblock %}

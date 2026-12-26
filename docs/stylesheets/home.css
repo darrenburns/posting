@@ -422,6 +422,8 @@ body {
 }
 
 #p3-home .theme-line .palette-picker {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0 3ch;
 }
 
@@ -456,6 +458,10 @@ body {
 
 #p3-home .theme-line .palette-picker button:hover {
   color: var(--text);
+}
+
+#p3-home .theme-line .palette-picker .sw {
+  padding: 0;
 }
 
 #p3-home .theme-line .palette-picker .sw i {

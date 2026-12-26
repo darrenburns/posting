@@ -1,5 +1,4 @@
-/* The terminal pieces shared by every page of the docs: the status line
-   under the header, the command palette (javascripts/commands.js) and its
+/* The homepage's status line, the command palette (javascripts/commands.js) and its
    toasts. They sit on the homepage's monospace cell grid, so each sets its
    own font rather than inheriting the page's. */
 
@@ -35,13 +34,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-.sl-badge {
-  font-weight: 700;
-  padding: 0 1ch;
-  color: var(--on-primary);
-  background: var(--primary);
-}
-
 .sl-right {
   display: flex;
   gap: 0 3ch;
@@ -72,47 +64,8 @@
   }
 }
 
-/* On docs pages the status line shows where you are, and its keys are
-   buttons, so the palette is one tap away on touch screens too. */
-
 .statusline {
   margin: 0;
-}
-
-.sl-text a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.sl-text a:hover {
-  color: var(--text);
-}
-
-.sl-text .sep {
-  color: var(--dim);
-}
-
-.statusline button {
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.statusline button:hover {
-  color: var(--text);
-}
-
-.statusline button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.sl-key {
-  font-weight: 700;
-  color: var(--accent-text);
 }
 
 /* ---- Command palette ------------------------------------------------------ */
@@ -279,24 +232,4 @@
 .toast b {
   display: block;
   color: var(--success-text);
-}
-
-/* ---- Docs status line on small and touch screens --------------------------- */
-
-@media (pointer: coarse) {
-  .sl-key {
-    display: none;
-  }
-}
-
-/* Phones: the header already names the page, so drop the path and keep the
-   palette and theme buttons on one line. */
-@media (max-width: 30em) {
-  .statusline-docs .sl-text {
-    display: none;
-  }
-
-  .statusline-docs .sl-theme {
-    display: inline;
-  }
 }

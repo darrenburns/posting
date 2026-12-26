@@ -1,9 +1,9 @@
 // Posting 3 homepage behaviour: the page is driven like the app.
 //   1-6      go to a pane          ctrl+o  jump mode (label every control)
 //   y        copy the install command
-// The command palette (ctrl+p, :, t) is shared with the rest of the docs in
-// commands.js; this adds the panes and jump mode to it. Single-key shortcuts
-// can be switched off from the palette, and never fire while typing.
+// The command palette (ctrl+p, :, t) is in commands.js; this adds the panes
+// and jump mode to it. Single-key shortcuts can be switched off from the
+// palette, and never fire while typing.
 (function () {
   var home = document.getElementById("p3-home");
   var cmd = window.postingCommands;

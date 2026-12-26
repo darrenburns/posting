@@ -1,9 +1,9 @@
-// Command palette for every page of the docs, driven like Posting's own.
+// Command palette for the homepage, driven like Posting's own.
 //   ctrl+p  :  open the palette        t  open it on the themes
-// Moving over a theme previews it and esc puts the old one back. Pages add
-// their own commands through window.postingCommands (the homepage adds its
-// panes and jump mode). Single-key shortcuts never fire while typing, and
-// can be switched off from the palette.
+// Moving over a theme previews it and esc puts the old one back. home.js
+// adds its panes and jump mode through window.postingCommands.
+// Single-key shortcuts never fire while typing, and can be switched off from
+// the palette.
 (function () {
   var root = document.documentElement;
   var KEYS = "posting.home.keys";
@@ -121,7 +121,7 @@
       } });
     });
     seen[location.href.split("#")[0]] = true;
-    $$(".md-tabs__link, .md-nav--primary a.md-nav__link[href]").forEach(function (a) {
+    $$(".site-nav a, .md-nav--primary a.md-nav__link[href]").forEach(function (a) {
       if (a.getAttribute("href").charAt(0) !== "#") link("page", a, label(a));
     });
     c.push({ g: "action", l: "Search the docs", k: "/", run: openSearch });
@@ -129,7 +129,7 @@
     themes.forEach(function (name) {
       c.push({ g: "theme", l: name + (name === openedWith ? "  (current)" : ""), theme: name, k: "", run: function () { openedWith = name; setTheme(name); } });
     });
-    $$(".md-source[href]").forEach(function (a) { link("open", a, "GitHub"); });
+    $$(".header-end a[href]").forEach(function (a) { link("open", a, "GitHub"); });
     c.push({ g: "setting", l: (singleKeys ? "Turn off" : "Turn on") + " single-key shortcuts", k: "", run: toggleKeys });
     return c;
   }
