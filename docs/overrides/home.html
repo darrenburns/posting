@@ -2,21 +2,23 @@
 
 {% block extrahead %}
 {{ super() }}
-<link rel="stylesheet" href="{{ 'stylesheets/terminal.css' | url }}">
 <link rel="stylesheet" href="{{ 'stylesheets/home.css' | url }}">
 {% endblock %}
 
-{% block tabs %}
-{{ super() }}
+{% block container %}
 {% include "partials/home-body.html" %}
 {% endblock %}
 
-{% block content %}{% endblock %}
-
-{% block footer %}{% endblock %}
+{% block footer %}
+<footer class="home-footer">
+  <a href="{{ config.repo_url }}/issues">Report a bug</a>
+  <a href="{{ config.repo_url }}/discussions">Suggest a feature</a>
+  <a href="https://github.com/sponsors/darrenburns">Sponsor</a>
+  <span>&copy; 2026 Darren Burns</span>
+</footer>
+{% endblock %}
 
 {% block scripts %}
 {{ super() }}
-<script src="{{ 'javascripts/commands.js' | url }}"></script>
 <script src="{{ 'javascripts/home.js' | url }}"></script>
 {% endblock %}
