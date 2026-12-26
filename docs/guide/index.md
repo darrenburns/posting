@@ -1,4 +1,4 @@
-Posting is an HTTP client that lives in your terminal.
+Posting is an API client for your terminal.
 Posting 3 is a single, self-contained binary: there's no Python or other runtime to install.
 
 ## Installation

@@ -1,31 +1,11 @@
 /* Posting 3 docs theme.
-   Every page takes its colours from the active Posting theme (palettes.css)
-   and its type from the tokens below, so the guide matches the homepage.
+   Every page takes its colours from the active Posting theme (palettes.css).
    Material's own variables are pointed at the same tokens. Sizes assume
    Material's 125% root. */
 :root {
-  /* Headings and labels use the homepage's terminal face; body text stays
-     in a sans for long reading. */
-  --font-display: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-body: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Code, commands, keys and IDs only. */
   --font-grid: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* Small headings, buttons and eyebrows. */
-  --font-label: var(--font-display);
-  --display-weight: 700;
-  --display-weight-2: 700;
-  --display-vars: normal;
-  --display-tracking: -0.01em;
-  --display-leading: 1.08;
-  --display-scale: 1;
-  --display-style: normal;
-  --label-weight: 600;
-  --label-tracking: -0.01em;
-  /* Advance width of one --font-grid cell, in em. */
-  --grid-adv: 0.6;
-  /* Square corners, like the panes on the homepage. */
-  --radius: 0;
-  --glow: color-mix(in oklab, var(--primary) 22%, transparent);
-  --glow-2: color-mix(in oklab, var(--accent) 16%, transparent);
   --hairline: color-mix(in oklab, var(--border) 70%, transparent);
   --body-text: color-mix(in oklab, var(--text) 82%, var(--muted));
   --md-text-font: "Schibsted Grotesk";
@@ -67,7 +47,6 @@
   --md-code-bg-color: var(--surface);
   --md-code-hl-color: var(--primary);
   --md-code-hl-color--light: color-mix(in oklab, var(--primary) 14%, transparent);
-  /* Syntax colours follow the homepage's shell listing. */
   --md-code-hl-keyword-color: var(--primary-text);
   --md-code-hl-string-color: var(--success-text);
   --md-code-hl-number-color: var(--warning-text);
@@ -99,11 +78,7 @@
 
 body {
   color: var(--text);
-  background:
-    radial-gradient(60rem 28rem at 85% -12rem, var(--glow), transparent 70%) no-repeat,
-    radial-gradient(40rem 22rem at 5% -8rem, var(--glow-2), transparent 70%) no-repeat,
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   scrollbar-color: var(--border) transparent;
 }
 
@@ -120,64 +95,65 @@ body {
 .md-header {
   position: initial;
   color: var(--text);
-  background-color: color-mix(in oklab, var(--bg) 82%, transparent);
-  backdrop-filter: blur(10px);
-}
-
-.md-header--shadow {
+  background-color: transparent;
   box-shadow: none;
 }
 
-.md-header__topic:first-child {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
+[dir] .md-header__title {
+  flex: none;
+  margin-inline: 0 1.6rem;
+  font-size: 0.95rem;
+  font-weight: 700;
 }
 
-nav.md-tabs {
-  background: transparent;
-  color: var(--text);
-  box-sizing: content-box;
-  max-width: 800px;
-  margin: 0 auto;
+/* Below this width the drawer holds the pages. */
+.site-nav {
+  display: none;
 }
 
-nav.md-tabs .md-tabs__link {
-  position: relative;
-  font-family: var(--font-label);
-  font-size: 0.62rem;
-  font-weight: 500;
-  letter-spacing: var(--label-tracking);
-  color: var(--text);
-  opacity: 0.93;
-  text-decoration: none;
+.header-end {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
 }
 
-nav.md-tabs .md-tabs__link:hover,
-nav.md-tabs .md-tabs__item--active .md-tabs__link {
-  color: var(--text);
+/* Material's search box sizes itself, so the icons keep their own size. */
+.header-end .md-header__button {
+  flex: none;
+  font: inherit;
+  background: none;
+  border: 0;
+}
+
+.header-end .md-header__button:hover {
   opacity: 1;
+  color: var(--primary-text);
 }
 
-nav.md-tabs .md-tabs__link::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -3px;
-  width: 0;
-  height: 2px;
-  background-color: var(--accent);
-  transition: width 0.16s ease-out, left 0.16s ease-out;
-}
+@media (min-width: 76.25em) {
+  .md-header__button.md-logo {
+    margin-right: 0;
+    padding-right: 0.5rem;
+  }
 
-nav.md-tabs .md-tabs__link:hover::after,
-nav.md-tabs .md-tabs__item--active .md-tabs__link::after {
-  left: 0;
-  width: 100%;
-}
+  .site-nav {
+    display: flex;
+    gap: 1.2rem;
+    font-size: 0.8rem;
+  }
 
-nav.md-tabs .md-tabs__item--active .md-tabs__link {
-  font-weight: var(--label-weight);
+  .site-nav a {
+    padding-block: 0.5rem;
+    border-bottom: 2px solid transparent;
+  }
+
+  .site-nav a:hover {
+    color: var(--primary-text);
+  }
+
+  .site-nav a[aria-current] {
+    border-bottom-color: currentColor;
+  }
 }
 
 /* ---- Search ----------------------------------------------------------------- */
@@ -186,7 +162,7 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
   /* Material tints the closed search field with translucent black. */
   .md-search__form {
     background-color: color-mix(in oklab, var(--text) 8%, transparent);
-    border-radius: var(--radius);
+    border-radius: 0;
   }
 
   .md-search__form:hover {
@@ -199,7 +175,7 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
 }
 
 .md-search__input::placeholder,
-.md-search__icon {
+.md-search__input + .md-search__icon {
   color: var(--muted);
 }
 
@@ -211,7 +187,6 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
 .md-search-result__meta {
   color: var(--muted);
   background-color: var(--panel);
-  font-family: var(--font-grid);
 }
 
 .md-search-result__link:is(:hover, :focus, [data-md-state="active"]) {
@@ -235,13 +210,6 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
   box-shadow: none;
 }
 
-.md-nav__title,
-.md-nav__item--section > .md-nav__link {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
-}
-
 .md-nav__link {
   color: var(--muted);
   background-color: transparent;
@@ -257,14 +225,9 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
   color: var(--primary-text);
 }
 
-.md-nav--secondary {
-  border-left-color: var(--hairline);
-}
-
-/* The page's own headings, listed under it by toc.integrate. */
-.md-nav--primary .md-nav__link--active + .md-nav,
-.md-nav--primary .md-nav--secondary {
-  border-left: 1px solid var(--hairline);
+/* The page's own headings are already indented under it. */
+[dir] .md-nav--integrated > .md-nav__list > .md-nav__item--active .md-nav--secondary {
+  border: 0;
 }
 
 @media (max-width: 76.2344em) {
@@ -284,68 +247,38 @@ nav.md-tabs .md-tabs__item--active .md-tabs__link {
   padding-bottom: 2.5rem;
 }
 
-article {
-  max-width: 840px;
-  margin: 0 auto !important;
-  padding: 0 1rem;
-}
-
-@media (min-width: 1220px) {
-  article {
-    margin: 0 !important;
-  }
-}
-
 .md-typeset {
   font-family: var(--font-body);
   line-height: 1.65;
 }
 
 .md-typeset :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-display);
-  font-style: var(--display-style);
-  font-variation-settings: var(--display-vars);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text);
   text-wrap: balance;
 }
 
 .md-typeset h1 {
-  font-size: calc(1.9em * var(--display-scale));
-  font-weight: var(--display-weight);
-  line-height: var(--display-leading);
-  letter-spacing: var(--display-tracking);
-  margin: 1.2em 0 0.9em;
+  font-size: 2em;
+  line-height: 1.1;
+  margin: 0 0 1em;
 }
 
 .md-typeset h2 {
-  font-size: calc(1.3em * var(--display-scale));
-  font-weight: var(--display-weight-2);
-  line-height: calc(var(--display-leading) + 0.12);
-  letter-spacing: calc(var(--display-tracking) + 0.005em);
-  margin-top: 2.2em;
+  font-size: 1.4em;
+  line-height: 1.2;
+  margin: 2.4em 0 0.7em;
 }
 
 .md-typeset h3 {
-  font-size: calc(1.02em * var(--display-scale));
-  font-weight: var(--display-weight-2);
-  letter-spacing: calc(var(--display-tracking) + 0.01em);
+  font-size: 1.1em;
+  margin: 1.8em 0 0.5em;
 }
 
-.md-typeset :is(h4, h5, h6) {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
-}
-
-/* The square that marks features on the homepage. */
-.md-typeset h2::before {
-  content: "";
-  display: inline-block;
-  width: 0.45em;
-  height: 0.45em;
-  margin-right: 0.55em;
-  vertical-align: 0.12em;
-  background: var(--accent);
+/* A subheading straight after its heading belongs to it. */
+.md-typeset :is(h1 + h2, h2 + h3) {
+  margin-top: 0;
 }
 
 .md-typeset .headerlink {
@@ -384,16 +317,11 @@ article {
 
 .md-typeset blockquote {
   color: var(--muted);
-  border-left-color: var(--accent);
+  border-left: 0;
 }
 
 .md-typeset mark {
   color: inherit;
-}
-
-.md-typeset img,
-.md-typeset video {
-  border-radius: var(--radius);
 }
 
 /* ---- Code ------------------------------------------------------------------- */
@@ -406,9 +334,8 @@ article {
 .md-typeset :not(pre) > code {
   color: var(--text);
   background: color-mix(in oklab, var(--text) 7%, transparent);
-  border: 1px solid var(--hairline);
-  border-radius: 0.3em;
-  padding: 0.05em 0.35em;
+  border-radius: 0;
+  padding: 0.1em 0.35em;
 }
 
 .md-typeset a > code {
@@ -416,33 +343,16 @@ article {
 }
 
 .md-typeset pre > code {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   scrollbar-color: var(--border) transparent;
-}
-
-@media (max-width: 44.9844em) {
-  /* Material runs code blocks to the screen edges here. */
-  .md-content__inner > .highlight pre > code,
-  .md-content__inner > pre > code {
-    border-inline: 0;
-    border-radius: 0;
-  }
 }
 
 .md-typeset .highlight span.filename {
   font-family: var(--font-grid);
-  font-weight: 600;
+  font-weight: 400;
   color: var(--muted);
   background-color: var(--panel);
-  border: 1px solid var(--border);
-  border-bottom: 0;
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-
-.md-typeset .highlight span.filename + pre > code {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .md-typeset .highlight .gp {
@@ -458,299 +368,192 @@ article {
   color: var(--accent-text);
 }
 
-/* Keys look like the homepage's keycaps. */
 .md-typeset kbd {
   font-family: var(--font-grid);
-  font-size: 0.78em;
-  font-weight: 600;
+  font-size: 0.8em;
   line-height: 1;
-  vertical-align: 0.08em;
   padding: 0.3em 0.5em 0.25em;
-  border-radius: 0.3em;
-  color: var(--accent-text);
-  background: color-mix(in oklab, var(--accent) 12%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--border));
-  box-shadow: 0 1px 0 color-mix(in oklab, var(--accent) 25%, transparent);
+  border-radius: 0;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: none;
 }
 
 /* ---- Tables ----------------------------------------------------------------- */
 
 .md-typeset table:not([class]) {
-  font-size: 0.72rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: color-mix(in oklab, var(--surface) 55%, transparent);
-  overflow: hidden;
+  font-size: 0.75rem;
+  border: 0;
+  background: transparent;
 }
 
 .md-typeset table:not([class]) th {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
-  color: var(--text);
-  background: var(--surface);
+  color: var(--muted);
 }
 
 .md-typeset table:not([class]) :is(th, td) {
   border-top-color: var(--hairline);
 }
 
+.md-typeset table:not([class]) :is(th, td):first-child {
+  padding-left: 0;
+}
+
 .md-typeset table:not([class]) tbody tr:hover {
-  background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+  background-color: transparent;
   box-shadow: none;
+}
+
+/* Markdown tables always have a header row, even when it's blank. */
+.md-typeset table:not([class]) thead:not(:has(th:not(:empty))) {
+  display: none;
 }
 
 /* ---- Admonitions ------------------------------------------------------------ */
 
 /* Outranks Material's per-type borders. --adm is the type's colour. */
 .md-typeset :is(.admonition, details)[class] {
-  border:1px solid color-mix(in oklab, var(--adm) 40%, var(--border));
-  border-radius: var(--radius);
+  font-size: inherit;
+  border: 0;
+  border-radius: 0;
   background-color: var(--surface);
   box-shadow: none;
 }
 
-.md-typeset :is(.admonition, details)[class]:focus-within {
-  box-shadow: 0 0 0 0.15rem color-mix(in oklab, var(--adm) 18%, transparent);
-}
-
 .md-typeset :is(.admonition, details) > :is(.admonition-title, summary) {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
   color: var(--text);
-  background-color: color-mix(in oklab, var(--adm) 12%, transparent);
-  border: 0;
+  background-color: transparent;
 }
 
 .md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before {
   background-color: var(--adm);
 }
 
-.md-typeset :is(.admonition, details) > summary::after {
-  color: var(--adm);
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary) + p {
+  margin-top: 0;
 }
 
 .md-typeset :is(.admonition, details) { --adm: var(--info); }
-.md-typeset :is(.abstract, .summary, .tldr, .example) { --adm: var(--secondary); }
-.md-typeset :is(.tip, .hint, .important, .success, .check, .done) { --adm: var(--success); }
-.md-typeset :is(.question, .help, .faq, .quote, .cite) { --adm: var(--accent); }
-.md-typeset :is(.warning, .caution, .attention) { --adm: var(--warning); }
-.md-typeset :is(.failure, .fail, .missing, .danger, .error, .bug) { --adm: var(--error); }
+.md-typeset .tip { --adm: var(--success); }
+.md-typeset .warning { --adm: var(--warning); }
 
-/* ---- Buttons ---------------------------------------------------------------- */
-
-.md-typeset .md-button {
-  font-family: var(--font-label);
-  font-size: 0.64rem;
-  font-weight: 600;
-  padding: 0.75em 1.15em;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  color: var(--text);
-  background: color-mix(in oklab, var(--surface) 80%, transparent);
+/* A plain "Show more" for the end of a long list. */
+.md-typeset details.more[class] {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background-color: transparent;
 }
 
-.md-typeset .md-button:is(:hover, :focus) {
-  color: var(--text);
-  border-color: var(--muted);
-  background: var(--panel);
+.md-typeset details.more[class] > summary {
+  width: max-content;
+  padding-inline: 0 2rem;
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--primary-text) 40%, transparent);
+  text-underline-offset: 0.2em;
+  color: var(--primary-text);
 }
 
-.md-typeset .md-button--primary {
-  color: var(--on-primary);
-  background: var(--primary);
-  border-color: var(--primary);
+.md-typeset details.more > summary::before {
+  content: none;
 }
 
-.md-typeset .md-button--primary:is(:hover, :focus) {
-  color: var(--on-primary);
-  border-color: var(--primary);
-  background: color-mix(in oklab, var(--primary) 85%, var(--text));
+.md-typeset details.more[open] > summary {
+  display: none;
+}
+
+.md-typeset details.more[class] > ul {
+  margin: 0 0 0 0.625em;
 }
 
 /* ---- Footer ----------------------------------------------------------------- */
 
 .md-footer {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
 }
 
 .md-footer__link {
   opacity: 1;
 }
 
-.md-footer__title {
-  font-family: var(--font-label);
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-tracking);
-}
-
 .md-footer__direction {
-  font-family: var(--font-grid);
   color: var(--muted);
   opacity: 1;
 }
 
 .md-footer__link:is(:hover, :focus) .md-footer__title {
-  color: var(--accent-text);
+  color: var(--primary-text);
 }
 
-/* Drawn like Posting's own key bar, as on the homepage. */
 .md-footer-meta {
-  font-family: var(--font-grid);
-  border-top: 1px solid var(--border);
+  background-color: transparent;
 }
 
 .md-footer-meta .md-copyright,
-.md-footer-meta .md-copyright__highlight {
-  color: var(--dim);
-}
-
+.md-footer-meta .md-copyright__highlight,
 .md-footer-meta .md-social__link {
   color: var(--muted);
 }
 
 .md-footer-meta .md-social__link:is(:hover, :focus) {
-  color: var(--accent-text);
+  color: var(--primary-text);
 }
 
 /* ---- Theme picker ----------------------------------------------------------- */
 
 .palette-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  display: grid;
 }
 
 .palette-picker button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.55em;
-  font-family: var(--font-grid);
-  font-size: 0.6rem;
+  gap: 0.6rem;
+  padding: 0.4rem 0.8rem;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
   cursor: pointer;
-  padding: 0.45em 0.8em 0.45em 0.55em;
-  border-radius: 99px;
-  color: var(--sw-fg);
-  background: var(--sw-bg);
-  border: 1px solid color-mix(in oklab, var(--sw-fg) 18%, transparent);
-  transition: transform 0.15s, box-shadow 0.15s;
 }
 
 .palette-picker button:hover {
-  transform: translateY(-1px);
+  background: var(--panel);
+}
+
+.palette-picker button[aria-checked="true"] {
+  background: var(--surface-3);
 }
 
 .palette-picker button:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: -2px;
 }
 
-.palette-picker button[aria-checked="true"] {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-}
-
+/* The theme's own colours, on its own background. */
 .palette-picker .sw {
   display: inline-flex;
+  padding: 0.2rem;
+  background: var(--sw-bg);
 }
 
 .palette-picker .sw i {
-  width: 0.7em;
-  height: 0.7em;
-  border-radius: 50%;
-  margin-left: -0.2em;
-  box-shadow: 0 0 0 1.5px var(--sw-bg);
-}
-
-.palette-picker .sw i:first-child {
-  margin-left: 0;
-}
-
-/* The header button shows the active theme's colours. */
-.theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  margin: 0.4rem 0.2rem;
-  padding: 0;
-  cursor: pointer;
-  border-radius: 99px;
-  border: 1px solid var(--hairline);
-  background: color-mix(in oklab, var(--surface) 70%, transparent);
-  transition: border-color 0.15s, background-color 0.15s;
-}
-
-.theme-toggle:hover,
-.theme-toggle[aria-expanded="true"] {
-  border-color: var(--muted);
-  background: var(--panel);
-}
-
-.theme-toggle .sw {
-  display: inline-flex;
-}
-
-.theme-toggle .sw i {
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: 50%;
-  margin-left: -0.14rem;
-  box-shadow: 0 0 0 1.5px var(--surface);
 }
-
-.theme-toggle .sw i:first-child { margin-left: 0; background: var(--primary); }
-.theme-toggle .sw i:nth-child(2) { background: var(--secondary); }
-.theme-toggle .sw i:nth-child(3) { background: var(--accent); }
 
 .theme-menu {
   position: fixed;
   inset: var(--menu-top, 3rem) var(--menu-right, 1rem) auto auto;
   margin: 0;
-  width: 15rem;
+  width: 11rem;
   max-height: calc(100vh - var(--menu-top, 3rem) - 1rem);
   overflow-y: auto;
-  padding: 0.8rem;
+  padding: 0.3rem 0;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 0.7rem;
-  box-shadow: 0 1.2rem 2.5rem -1rem color-mix(in oklab, #000 55%, transparent);
-}
-
-.theme-menu .title {
-  display: block;
-  margin: 0 0 0.6rem 0.2rem;
-  font-family: var(--font-label);
-  font-size: 0.56rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-}
-
-.theme-menu .palette-picker {
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.theme-menu .palette-picker button {
-  justify-content: flex-start;
-  padding-block: 0.55em;
-}
-
-.theme-menu .palette-picker button:hover {
-  transform: none;
-}
-
-.theme-menu .palette-picker button[aria-checked="true"] {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .palette-picker button,
-  nav.md-tabs .md-tabs__link::after {
-    transition: none;
-  }
 }
