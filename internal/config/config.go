@@ -186,7 +186,11 @@ func load(file string, environ []string) (Settings, []string) {
 	if data, err := os.ReadFile(file); err == nil {
 		if err := yaml.Unmarshal(data, &s); err != nil {
 			warnings = append(warnings, fmt.Sprintf("Couldn't read %s: %v", file, err))
-			s = Defaults()
+			// YAML reports individual type errors after decoding the valid fields.
+			var typeError *yaml.TypeError
+			if !errors.As(err, &typeError) {
+				s = Defaults()
+			}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		warnings = append(warnings, fmt.Sprintf("Couldn't read %s: %v", file, err))

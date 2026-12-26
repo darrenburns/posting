@@ -89,6 +89,25 @@ func TestInvalidValuesFallBack(t *testing.T) {
 	}
 }
 
+func TestInvalidFileSettingPreservesValidSettings(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	config := "theme: nord\nhistory:\n  enabled: false\nresponse:\n  prettify_json: [invalid]\n  show_size_and_time: false\n"
+	if err := os.WriteFile(file, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, warnings := load(file, nil)
+	if len(warnings) != 1 {
+		t.Fatalf("warnings = %v, want one invalid setting warning", warnings)
+	}
+	if s.Theme != "nord" || s.History.Enabled || s.Response.ShowSizeAndTime {
+		t.Fatalf("valid settings were lost: theme=%q history=%+v response=%+v", s.Theme, s.History, s.Response)
+	}
+	if s.Response.PrettifyJSON != Defaults().Response.PrettifyJSON {
+		t.Error("invalid setting did not fall back to its default")
+	}
+}
+
 func TestUseNerdFonts(t *testing.T) {
 	env := func(vars map[string]string) func(string) (string, bool) {
 		return func(name string) (string, bool) { v, ok := vars[name]; return v, ok }
