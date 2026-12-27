@@ -89,6 +89,32 @@ func TestInvalidValuesFallBack(t *testing.T) {
 	}
 }
 
+func TestCollectionBrowserWidth(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(file, []byte("collection_browser:\n  width: 30\n"), 0o644)
+	s, warnings := load(file, nil)
+	if len(warnings) != 0 {
+		t.Fatalf("warnings: %v", warnings)
+	}
+	if s.CollectionBrowser.Width != 30 {
+		t.Fatalf("width from file = %d", s.CollectionBrowser.Width)
+	}
+
+	s, warnings = load(file, []string{"POSTING_COLLECTION_BROWSER__WIDTH=42"})
+	if len(warnings) != 0 {
+		t.Fatalf("env warnings: %v", warnings)
+	}
+	if s.CollectionBrowser.Width != 42 {
+		t.Fatalf("width from env = %d", s.CollectionBrowser.Width)
+	}
+
+	os.WriteFile(file, []byte("collection_browser:\n  width: -5\n"), 0o644)
+	s, warnings = load(file, nil)
+	if s.CollectionBrowser.Width != 0 || len(warnings) != 1 {
+		t.Fatalf("negative width: width=%d warnings=%v", s.CollectionBrowser.Width, warnings)
+	}
+}
+
 func TestUseNerdFonts(t *testing.T) {
 	env := func(vars map[string]string) func(string) (string, bool) {
 		return func(name string) (string, bool) { v, ok := vars[name]; return v, ok }
