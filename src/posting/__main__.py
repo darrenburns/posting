@@ -13,6 +13,7 @@ from posting.config import Settings
 from posting.locations import (
     config_file,
     default_collection_directory,
+    effective_config_file,
     theme_directory,
 )
 from posting.variables import load_variables
@@ -80,7 +81,7 @@ def default(collection: str | None = None, env: tuple[str, ...] = ()) -> None:
 def locate(thing_to_locate: str) -> None:
     if thing_to_locate == "config":
         print("Config file:")
-        print(config_file())
+        print(effective_config_file())
     elif thing_to_locate == "collection":
         print("Default collection directory:")
         print(default_collection_directory())
