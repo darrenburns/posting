@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed
+
+- Show the active configuration file in `posting locate config` when `POSTING_CONFIG_FILE` overrides the default path.
+
 ## 2.11.3 [4th December 2026]
 
 ### Fixed

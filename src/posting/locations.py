@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from xdg_base_dirs import xdg_config_home, xdg_data_home
@@ -33,3 +34,9 @@ def config_directory() -> Path:
 
 def config_file() -> Path:
     return config_directory() / "config.yaml"
+
+
+def effective_config_file() -> Path:
+    """Return the configuration path actually used by Settings."""
+    override = os.getenv("POSTING_CONFIG_FILE")
+    return Path(override).resolve() if override else config_file()

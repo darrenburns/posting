@@ -11,7 +11,7 @@ from pydantic_settings import (
 )
 from textual.types import AnimationLevel
 
-from posting.locations import config_file, theme_directory
+from posting.locations import effective_config_file, theme_directory
 from posting.types import PostingLayout
 
 
@@ -232,11 +232,7 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        config_from_env = os.getenv("POSTING_CONFIG_FILE")
-        if config_from_env:
-            conf_file = Path(config_from_env).resolve()
-        else:
-            conf_file = config_file()
+        conf_file = effective_config_file()
 
         default_sources = (
             init_settings,
