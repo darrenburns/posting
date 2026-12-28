@@ -1,12 +1,16 @@
 package ui
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	t "github.com/darrenburns/terma"
 	uv "github.com/darrenburns/ultraviolet"
 
+	"github.com/darrenburns/posting/v3/internal/client"
 	"github.com/darrenburns/posting/v3/internal/curl"
 	"github.com/darrenburns/posting/v3/internal/model"
 )
@@ -137,5 +141,39 @@ func TestPastingAURLInsertsIt(tt *testing.T) {
 	pasteInto(tt, app, urlInputID, "users\n")
 	if s.url.GetText() != "https://api.test/users" || s.method.Peek() != model.MethodGet {
 		tt.Fatalf("url = %q", s.url.GetText())
+	}
+}
+
+func TestPastingCurlFragmentDoesNotAddQuery(tt *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.URL.RequestURI())
+	}))
+	defer server.Close()
+
+	app := testApp()
+	app.sender = client.NewHTTP("posting-test", client.TLSSettings{})
+	s := app.current()
+	updates := make(chan func(), 64)
+	s.dispatch = func(fn func()) { updates <- fn }
+
+	url := server.URL + "/search#section?tab=preview"
+	if !pasteInto(tt, app, urlInputID, "curl "+curl.Quote(url)) {
+		tt.Fatal("curl paste was not handled")
+	}
+	if got := s.url.GetText(); got != url {
+		tt.Errorf("imported URL = %q, want %q", got, url)
+	}
+	if got := s.query.Values(); len(got) != 0 {
+		tt.Errorf("fragment became query rows: %+v", got)
+	}
+
+	p := t.NewPilot(tt, app, snapW, snapH)
+	p.Click(sendButtonID)
+	drainUntil(tt, updates, func() bool { return s.phase.Peek() != exchangeSending })
+	if s.phase.Peek() != exchangeDone {
+		tt.Fatalf("send failed: %v", s.err.Peek())
+	}
+	if got := string(s.response.Peek().Body); got != "/search" {
+		tt.Fatalf("HTTP server received %q, want /search", got)
 	}
 }
