@@ -1,0 +1,559 @@
+/* Posting 3 docs theme.
+   Every page takes its colours from the active Posting theme (palettes.css).
+   Material's own variables are pointed at the same tokens. Sizes assume
+   Material's 125% root. */
+:root {
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Code, commands, keys and IDs only. */
+  --font-grid: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --hairline: color-mix(in oklab, var(--border) 70%, transparent);
+  --body-text: color-mix(in oklab, var(--text) 82%, var(--muted));
+  --md-text-font: "Inter";
+  --md-code-font: "JetBrains Mono";
+}
+
+/* ---- Material variables ----------------------------------------------------- */
+
+/* Material sets its scheme on <body>; the extra attribute outranks it. */
+:root [data-md-color-scheme] {
+  color-scheme: inherit;
+
+  --md-default-fg-color: var(--text);
+  --md-default-fg-color--light: var(--muted);
+  --md-default-fg-color--lighter: var(--dim);
+  --md-default-fg-color--lightest: color-mix(in oklab, var(--text) 12%, transparent);
+  --md-default-bg-color: var(--bg);
+  --md-default-bg-color--light: color-mix(in oklab, var(--bg) 54%, transparent);
+  --md-default-bg-color--lighter: color-mix(in oklab, var(--bg) 26%, transparent);
+  --md-default-bg-color--lightest: color-mix(in oklab, var(--bg) 7%, transparent);
+
+  --md-primary-fg-color: var(--primary);
+  --md-primary-fg-color--light: var(--primary-text);
+  --md-primary-fg-color--dark: var(--primary);
+  --md-primary-bg-color: var(--on-primary);
+  --md-primary-bg-color--light: color-mix(in oklab, var(--on-primary) 70%, transparent);
+  --md-accent-fg-color: var(--accent-text);
+  --md-accent-fg-color--transparent: color-mix(in oklab, var(--accent) 10%, transparent);
+  --md-accent-bg-color: var(--on-accent);
+  --md-accent-bg-color--light: color-mix(in oklab, var(--on-accent) 70%, transparent);
+
+  --md-typeset-color: var(--body-text);
+  --md-typeset-a-color: var(--primary-text);
+  --md-typeset-mark-color: color-mix(in oklab, var(--accent) 28%, transparent);
+  --md-typeset-table-color: var(--hairline);
+  --md-typeset-table-color--light: color-mix(in oklab, var(--surface) 60%, transparent);
+
+  --md-code-fg-color: var(--text);
+  --md-code-bg-color: var(--surface);
+  --md-code-hl-color: var(--primary);
+  --md-code-hl-color--light: color-mix(in oklab, var(--primary) 14%, transparent);
+  --md-code-hl-keyword-color: var(--primary-text);
+  --md-code-hl-string-color: var(--success-text);
+  --md-code-hl-number-color: var(--warning-text);
+  --md-code-hl-constant-color: var(--accent-text);
+  --md-code-hl-special-color: var(--accent-text);
+  --md-code-hl-function-color: var(--secondary-text);
+  --md-code-hl-variable-color: var(--accent-text);
+  --md-code-hl-name-color: var(--text);
+  --md-code-hl-operator-color: var(--muted);
+  --md-code-hl-punctuation-color: var(--muted);
+  --md-code-hl-comment-color: var(--muted);
+  --md-code-hl-generic-color: var(--muted);
+
+  --md-admonition-fg-color: var(--body-text);
+  --md-admonition-bg-color: var(--surface);
+
+  --md-footer-fg-color: var(--text);
+  --md-footer-fg-color--light: var(--muted);
+  --md-footer-fg-color--lighter: var(--dim);
+  --md-footer-bg-color: var(--bg);
+  --md-footer-bg-color--dark: var(--surface);
+
+  --md-shadow-z1: 0 0.2rem 0.5rem color-mix(in oklab, #000 8%, transparent);
+  --md-shadow-z2: 0 0.4rem 1.2rem color-mix(in oklab, #000 30%, transparent), 0 0 0 1px var(--border);
+  --md-shadow-z3: 0 0.6rem 1.6rem color-mix(in oklab, #000 40%, transparent), 0 0 0 1px var(--border);
+}
+
+/* ---- Page ------------------------------------------------------------------- */
+
+body {
+  color: var(--text);
+  background: var(--bg);
+  scrollbar-color: var(--border) transparent;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--primary) 35%, transparent);
+}
+
+:focus-visible {
+  outline-color: var(--accent);
+}
+
+/* ---- Header and tabs -------------------------------------------------------- */
+
+.md-header {
+  position: initial;
+  color: var(--text);
+  background-color: transparent;
+  box-shadow: none;
+}
+
+[dir] .md-header__title {
+  flex: none;
+  margin-inline: 0 1.6rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Below this width the drawer holds the pages. */
+.site-nav {
+  display: none;
+}
+
+.header-end {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* Material's search box sizes itself, so the icons keep their own size. */
+.header-end .md-header__button {
+  flex: none;
+  font: inherit;
+  background: none;
+  border: 0;
+}
+
+.header-end .md-header__button:hover {
+  opacity: 1;
+  color: var(--primary-text);
+}
+
+@media (min-width: 76.25em) {
+  .md-header__button.md-logo {
+    margin-right: 0;
+    padding-right: 0.5rem;
+  }
+
+  .site-nav {
+    display: flex;
+    gap: 1.2rem;
+    font-size: 0.8rem;
+  }
+
+  .site-nav a {
+    padding-block: 0.5rem;
+    border-bottom: 2px solid transparent;
+  }
+
+  .site-nav a:hover {
+    color: var(--primary-text);
+  }
+
+  .site-nav a[aria-current] {
+    border-bottom-color: currentColor;
+  }
+}
+
+/* ---- Search ----------------------------------------------------------------- */
+
+@media (min-width: 60em) {
+  /* Material tints the closed search field with translucent black. */
+  .md-search__form {
+    background-color: color-mix(in oklab, var(--text) 8%, transparent);
+    border-radius: 0;
+  }
+
+  .md-search__form:hover {
+    background-color: color-mix(in oklab, var(--text) 12%, transparent);
+  }
+}
+
+.md-search__input {
+  color: var(--text);
+}
+
+.md-search__input::placeholder,
+.md-search__input + .md-search__icon {
+  color: var(--muted);
+}
+
+.md-search__output,
+.md-search__scrollwrap {
+  background-color: var(--surface);
+}
+
+.md-search-result__meta {
+  color: var(--muted);
+  background-color: var(--panel);
+}
+
+.md-search-result__link:is(:hover, :focus, [data-md-state="active"]) {
+  background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+}
+
+.md-search-result mark {
+  color: var(--accent-text);
+}
+
+.md-search-result__more > summary > div {
+  color: var(--primary-text);
+}
+
+/* ---- Navigation ------------------------------------------------------------- */
+
+.md-nav__title,
+.md-nav--primary .md-nav__title[for="__drawer"] {
+  color: var(--text);
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.md-nav__link {
+  color: var(--muted);
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.md-nav__link:is(:hover, :focus) {
+  color: var(--text);
+}
+
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--primary-text);
+}
+
+/* The page's own headings are already indented under it. */
+[dir] .md-nav--integrated > .md-nav__list > .md-nav__item--active .md-nav--secondary {
+  border: 0;
+}
+
+@media (max-width: 76.2344em) {
+  .md-nav--primary .md-nav__title[for="__drawer"] {
+    background-color: var(--surface);
+  }
+
+  .md-sidebar--primary {
+    background-color: var(--bg);
+  }
+}
+
+/* ---- Content ---------------------------------------------------------------- */
+
+.md-content {
+  background-color: transparent;
+  padding-bottom: 2.5rem;
+}
+
+.md-typeset {
+  font-family: var(--font-body);
+  line-height: 1.65;
+}
+
+.md-typeset :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  text-wrap: balance;
+}
+
+.md-typeset h1 {
+  font-size: 2em;
+  line-height: 1.1;
+  margin: 0 0 1em;
+}
+
+.md-typeset h2 {
+  font-size: 1.4em;
+  line-height: 1.2;
+  margin: 2.4em 0 0.7em;
+}
+
+.md-typeset h3 {
+  font-size: 1.1em;
+  margin: 1.8em 0 0.5em;
+}
+
+/* A subheading straight after its heading belongs to it. */
+.md-typeset :is(h1 + h2, h2 + h3) {
+  margin-top: 0;
+}
+
+.md-typeset .headerlink {
+  color: var(--dim);
+}
+
+.md-typeset .headerlink:is(:hover, :focus),
+.md-typeset :target > .headerlink {
+  color: var(--accent-text);
+}
+
+.md-typeset strong {
+  color: var(--text);
+}
+
+.md-typeset a {
+  color: var(--primary-text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--primary-text) 40%, transparent);
+  text-underline-offset: 0.2em;
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+
+.md-typeset a:is(:hover, :focus) {
+  color: var(--accent-text);
+  text-decoration-color: currentColor;
+}
+
+.md-typeset :is(a.headerlink, a.md-button, a.md-footer__link) {
+  text-decoration: none;
+}
+
+.md-typeset hr {
+  border-bottom-color: var(--hairline);
+}
+
+.md-typeset blockquote {
+  color: var(--muted);
+  border-left: 0;
+}
+
+.md-typeset mark {
+  color: inherit;
+}
+
+/* ---- Code ------------------------------------------------------------------- */
+
+.md-typeset code {
+  font-family: var(--font-grid);
+  font-variant-ligatures: none;
+}
+
+.md-typeset :not(pre) > code {
+  color: var(--text);
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  border-radius: 0;
+  padding: 0.1em 0.35em;
+}
+
+.md-typeset a > code {
+  color: inherit;
+}
+
+.md-typeset pre > code {
+  scrollbar-color: var(--border) transparent;
+}
+
+.md-typeset .highlight span.filename {
+  font-family: var(--font-grid);
+  font-weight: 400;
+  color: var(--muted);
+  background-color: var(--panel);
+  border: 0;
+  border-radius: 0;
+}
+
+.md-typeset .highlight .gp {
+  color: var(--accent);
+  user-select: none;
+}
+
+.md-clipboard {
+  color: var(--dim);
+}
+
+.md-clipboard:is(:hover, :focus) {
+  color: var(--accent-text);
+}
+
+.md-typeset kbd {
+  font-family: var(--font-grid);
+  font-size: 0.8em;
+  line-height: 1;
+  padding: 0.3em 0.5em 0.25em;
+  border-radius: 0;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: none;
+}
+
+/* ---- Tables ----------------------------------------------------------------- */
+
+.md-typeset table:not([class]) {
+  font-size: 0.75rem;
+  border: 0;
+  background: transparent;
+}
+
+.md-typeset table:not([class]) th {
+  color: var(--muted);
+}
+
+.md-typeset table:not([class]) :is(th, td) {
+  border-top-color: var(--hairline);
+}
+
+.md-typeset table:not([class]) :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* Markdown tables always have a header row, even when it's blank. */
+.md-typeset table:not([class]) thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+
+/* ---- Admonitions ------------------------------------------------------------ */
+
+/* Outranks Material's per-type borders. --adm is the type's colour. */
+.md-typeset :is(.admonition, details)[class] {
+  font-size: inherit;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--surface);
+  box-shadow: none;
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary) {
+  color: var(--text);
+  background-color: transparent;
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before {
+  background-color: var(--adm);
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary) + p {
+  margin-top: 0;
+}
+
+.md-typeset :is(.admonition, details) { --adm: var(--info); }
+.md-typeset .tip { --adm: var(--success); }
+.md-typeset .warning { --adm: var(--warning); }
+
+/* A plain "Show more" for the end of a long list. */
+.md-typeset details.more[class] {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background-color: transparent;
+}
+
+.md-typeset details.more[class] > summary {
+  width: max-content;
+  padding-inline: 0 2rem;
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--primary-text) 40%, transparent);
+  text-underline-offset: 0.2em;
+  color: var(--primary-text);
+}
+
+.md-typeset details.more > summary::before {
+  content: none;
+}
+
+.md-typeset details.more[open] > summary {
+  display: none;
+}
+
+.md-typeset details.more[class] > ul {
+  margin: 0 0 0 0.625em;
+}
+
+/* ---- Footer ----------------------------------------------------------------- */
+
+.md-footer {
+  border-top: 1px solid var(--hairline);
+}
+
+.md-footer__link {
+  opacity: 1;
+}
+
+.md-footer__direction {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.md-footer__link:is(:hover, :focus) .md-footer__title {
+  color: var(--primary-text);
+}
+
+.md-footer-meta {
+  background-color: transparent;
+}
+
+.md-footer-meta .md-copyright,
+.md-footer-meta .md-copyright__highlight,
+.md-footer-meta .md-social__link {
+  color: var(--muted);
+}
+
+.md-footer-meta .md-social__link:is(:hover, :focus) {
+  color: var(--primary-text);
+}
+
+/* ---- Theme picker ----------------------------------------------------------- */
+
+.palette-picker {
+  display: grid;
+}
+
+.palette-picker button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.8rem;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.palette-picker button:hover {
+  background: var(--panel);
+}
+
+.palette-picker button[aria-checked="true"] {
+  background: var(--surface-3);
+}
+
+.palette-picker button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The theme's own colours, on its own background. */
+.palette-picker .sw {
+  display: inline-flex;
+  padding: 0.2rem;
+  background: var(--sw-bg);
+}
+
+.palette-picker .sw i {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+.theme-menu {
+  position: fixed;
+  inset: var(--menu-top, 3rem) var(--menu-right, 1rem) auto auto;
+  margin: 0;
+  width: 11rem;
+  max-height: calc(100vh - var(--menu-top, 3rem) - 1rem);
+  overflow-y: auto;
+  padding: 0.3rem 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}

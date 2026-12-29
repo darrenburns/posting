@@ -1,0 +1,242 @@
+/* The homepage. On a laptop it fits one screen: the introduction and the
+   list of features on the left, the chosen feature's picture on the right.
+   Sizes assume Material's 125% root, so 0.4rem is 8px. */
+
+.md-main__inner {
+  margin-top: 0;
+}
+
+.home {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "intro" "panels" "tabs";
+  gap: 2rem;
+  min-width: 0;
+  padding: 1.6rem 0.8rem 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.home :is(h1, p, pre) {
+  margin: 0;
+}
+
+.home p {
+  color: var(--body-text);
+}
+
+.home :is(a, button):focus-visible,
+.home-footer a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- Introduction --------------------------------------------------------- */
+
+.home-intro {
+  grid-area: intro;
+  container-type: inline-size;
+}
+
+.home-intro h1 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  /* Lines the capitals up with the top of the picture beside them. */
+  margin-block: -0.18em 0.8rem;
+}
+
+.home-intro p {
+  font-size: 0.9rem;
+}
+
+.home-install {
+  display: grid;
+  margin-block: 1.2rem 0.8rem;
+}
+
+.home-install code {
+  padding: 0.7rem 0.8rem;
+  overflow-x: auto;
+  font-family: var(--font-grid);
+  /* The command is 46 characters of 0.6em, and stays on one line. */
+  font-size: min(0.7rem, (100cqw - 1.7rem) / 27.7);
+  font-variant-ligatures: none;
+  white-space: nowrap;
+  background: var(--surface);
+}
+
+.home-install button {
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: inherit;
+  color: var(--on-primary);
+  background: var(--primary);
+  cursor: pointer;
+}
+
+.home-install button:hover {
+  background: color-mix(in oklab, var(--primary) 85%, var(--text));
+}
+
+.home-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  font-size: 0.8rem;
+}
+
+.home-links a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.home-links a:hover {
+  color: var(--primary-text);
+}
+
+/* ---- Features ------------------------------------------------------------- */
+
+.home-tabs {
+  grid-area: tabs;
+  display: grid;
+  align-content: start;
+}
+
+.home-tabs button {
+  padding: 0.45rem 0.8rem;
+  line-height: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.home-tabs button:hover {
+  background: var(--surface);
+}
+
+.home-tabs button[aria-selected="true"] {
+  background: var(--panel);
+}
+
+.home-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+
+.home-panels {
+  grid-area: panels;
+  min-width: 0;
+}
+
+.home-panels p {
+  margin-top: 0.8rem;
+}
+
+/* The same shape as the screens, so nothing moves when it's chosen. */
+.home-file {
+  aspect-ratio: 1296 / 907;
+  padding: 1.6rem;
+  overflow: auto;
+  font-family: var(--font-grid);
+  font-size: 0.8rem;
+  font-variant-ligatures: none;
+  line-height: 1.6;
+  background: var(--surface);
+}
+
+.home-file :is(b, var, q) {
+  font-style: normal;
+  font-weight: 400;
+  quotes: none;
+}
+
+.home-file b { color: var(--primary-text); }
+.home-file var { color: var(--accent-text); }
+.home-file q { color: var(--success-text); }
+
+/* ---- Footer --------------------------------------------------------------- */
+
+.home-footer {
+  display: flex;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+  width: 100%;
+  gap: 0.4rem 1.2rem;
+  padding: 1.6rem 0.8rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.home-footer a:hover {
+  color: var(--text);
+}
+
+.home-footer span {
+  margin-left: auto;
+}
+
+/* ---- Wider screens -------------------------------------------------------- */
+
+@media (min-width: 45em) and (max-width: 59.9844em) {
+  .home-install {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+@media (min-width: 60em) {
+  .home {
+    grid-template-columns: 19.6rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "intro panels" "tabs panels";
+    gap: 2.2rem 3.2rem;
+    padding-top: 2rem;
+  }
+
+  .home-tabs button {
+    padding-block: 0.25rem;
+  }
+}
+
+@media (min-width: 76.25em) {
+  /* As wide as it can be with the whole page still on screen: the height left
+     for the picture, in the picture's shape, plus the introduction beside it. */
+  .md-header__inner,
+  .md-main__inner,
+  .home-footer {
+    max-width: clamp(61rem, (100vh - 10.9rem) * 1296 / 907 + 26.8rem, 84rem);
+    margin-inline: auto;
+  }
+
+  .md-header__inner {
+    padding-inline: 1.4rem;
+  }
+
+  .home,
+  .home-footer {
+    padding-inline: 2rem;
+  }
+}
+
+@media (max-width: 44.9844em) {
+  /* Room for two lines, so the list stays put when the caption changes. */
+  .home-panels p {
+    min-height: 3em;
+  }
+
+  .home {
+    row-gap: 1.6rem;
+  }
+
+  .home-footer span {
+    margin-left: 0;
+  }
+
+  .home-file {
+    padding: 0.8rem;
+    font-size: 0.6rem;
+  }
+}
