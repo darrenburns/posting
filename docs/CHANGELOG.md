@@ -3,6 +3,12 @@
 toc: sections
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Importing a curl command no longer treats question marks inside URL fragments as query parameters.
+
 ## 3.0.0-beta.1 [15th October 2026]
 
 ### Added

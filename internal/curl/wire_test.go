@@ -155,3 +155,61 @@ func TestParseGetDataFragmentCurlWire(t *testing.T) {
 		t.Fatalf("imported request wire = %+v; actual curl wire = %+v", got, want)
 	}
 }
+
+func TestParseFragmentCurlWire(t *testing.T) {
+	srv := wireServer(t)
+	for _, tc := range []struct {
+		name, suffix string
+		wantQuery    url.Values
+	}{
+		{"fragment_question", "#section?tab=preview", url.Values{}},
+		{"empty_query", "?#section?tab=preview", url.Values{}},
+		{"real_query_and_fragment", "?q=hello+world&q=second#section?tab=preview", url.Values{"q": {"hello world", "second"}}},
+		{"encoded_hash_in_query", "?q=%23section%3Ftab%3Dpreview", url.Values{"q": {"#section?tab=preview"}}},
+		{"plain_query", "?tab=preview", url.Values{"tab": {"preview"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := "curl " + Quote(srv.URL+"/search"+tc.suffix)
+			want := runFixtureCurl(t, command)
+			if !reflect.DeepEqual(want.Query, tc.wantQuery) {
+				t.Fatalf("curl query = %v, want %v", want.Query, tc.wantQuery)
+			}
+			req, err := Parse(command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if req.URL != srv.URL+"/search"+tc.suffix {
+				t.Errorf("import changed URL: %q", req.URL)
+			}
+			query := url.Values{}
+			for _, row := range req.Query {
+				if row.Enabled {
+					query.Add(row.Name, row.Value)
+				}
+			}
+			if !reflect.DeepEqual(query, tc.wantQuery) {
+				t.Errorf("imported query rows = %v, want %v", query, tc.wantQuery)
+			}
+			resolved, err := model.Resolve(req, model.MapLookup(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := http.NewRequest(string(resolved.Method), resolved.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := srv.Client().Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			var got wireRequest
+			if err := json.NewDecoder(response.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("imported request wire = %+v; actual curl wire = %+v", got, want)
+			}
+		})
+	}
+}

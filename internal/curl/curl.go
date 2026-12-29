@@ -295,8 +295,9 @@ func Parse(command string) (model.Request, error) {
 	}
 
 	req.URL = rawURL
-	if _, query, ok := strings.Cut(rawURL, "?"); ok {
-		query, _, _ = strings.Cut(query, "#")
+	// A question mark in the fragment is not a query delimiter.
+	base, _, _ := strings.Cut(rawURL, "#")
+	if _, query, ok := strings.Cut(base, "?"); ok {
 		req.Query = parseForm(query)
 	}
 	return req, nil
