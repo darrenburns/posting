@@ -3,12 +3,12 @@
    Material's own variables are pointed at the same tokens. Sizes assume
    Material's 125% root. */
 :root {
-  --font-body: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Code, commands, keys and IDs only. */
   --font-grid: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --hairline: color-mix(in oklab, var(--border) 70%, transparent);
   --body-text: color-mix(in oklab, var(--text) 82%, var(--muted));
-  --md-text-font: "Schibsted Grotesk";
+  --md-text-font: "Inter";
   --md-code-font: "JetBrains Mono";
 }
 

@@ -1,6 +1,6 @@
 /* The homepage. On a laptop it fits one screen: the introduction and the
    list of features on the left, the chosen feature's picture on the right.
-   Sizes assume Material's 125% root. */
+   Sizes assume Material's 125% root, so 0.4rem is 8px. */
 
 .md-main__inner {
   margin-top: 0;
@@ -11,9 +11,9 @@
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "intro" "panels" "tabs";
-  gap: 1.6rem 2.2rem;
+  gap: 2rem;
   min-width: 0;
-  padding: 0.8rem 0.8rem 0;
+  padding: 1.6rem 0.8rem 0;
   font-size: 0.85rem;
   line-height: 1.5;
 }
@@ -45,7 +45,8 @@
   line-height: 1.08;
   letter-spacing: -0.02em;
   text-wrap: balance;
-  margin-bottom: 0.7rem;
+  /* Lines the capitals up with the top of the picture beside them. */
+  margin-block: -0.18em 0.8rem;
 }
 
 .home-intro p {
@@ -54,7 +55,7 @@
 
 .home-install {
   display: grid;
-  margin: 1.1rem 0 0.6rem;
+  margin-block: 1.2rem 0.8rem;
 }
 
 .home-install code {
@@ -69,9 +70,10 @@
 }
 
 .home-install button {
-  padding: 0.6rem 1rem;
+  padding: 0.5rem 1rem;
   font-size: 0.8rem;
   font-weight: 700;
+  line-height: inherit;
   color: var(--on-primary);
   background: var(--primary);
   cursor: pointer;
@@ -84,7 +86,7 @@
 .home-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.2rem 1.2rem;
+  gap: 0.4rem 1.2rem;
   font-size: 0.8rem;
 }
 
@@ -103,13 +105,13 @@
   grid-area: tabs;
   display: grid;
   align-content: start;
-  /* The labels line up with the text above; the selection reaches past it. */
-  margin-inline: -0.8rem;
 }
 
 .home-tabs button {
-  padding: 0.55rem 0.8rem;
+  padding: 0.45rem 0.8rem;
+  line-height: inherit;
   text-align: left;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -131,7 +133,7 @@
 }
 
 .home-panels p {
-  margin-top: 0.7rem;
+  margin-top: 0.8rem;
 }
 
 /* The same shape as the screens, so nothing moves when it's chosen. */
@@ -163,8 +165,8 @@
   flex-wrap: wrap;
   box-sizing: border-box;
   width: 100%;
-  gap: 0.4rem 1.4rem;
-  padding: 1.2rem 0.8rem;
+  gap: 0.4rem 1.2rem;
+  padding: 1.6rem 0.8rem;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -179,24 +181,33 @@
 
 /* ---- Wider screens -------------------------------------------------------- */
 
+@media (min-width: 45em) and (max-width: 59.9844em) {
+  .home-install {
+    grid-template-columns: 1fr auto;
+  }
+}
+
 @media (min-width: 60em) {
   .home {
     grid-template-columns: 19.6rem minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     grid-template-areas: "intro panels" "tabs panels";
+    gap: 2.2rem 3.2rem;
+    padding-top: 2rem;
   }
 
   .home-tabs button {
-    padding-block: 0.4rem;
+    padding-block: 0.25rem;
   }
 }
 
 @media (min-width: 76.25em) {
-  /* The picture needs more room than the docs' text does. */
+  /* As wide as it can be with the whole page still on screen: the height left
+     for the picture, in the picture's shape, plus the introduction beside it. */
   .md-header__inner,
   .md-main__inner,
   .home-footer {
-    max-width: 78rem;
+    max-width: clamp(61rem, (100vh - 10.9rem) * 1296 / 907 + 26.8rem, 84rem);
     margin-inline: auto;
   }
 
@@ -211,6 +222,15 @@
 }
 
 @media (max-width: 44.9844em) {
+  /* Room for two lines, so the list stays put when the caption changes. */
+  .home-panels p {
+    min-height: 3em;
+  }
+
+  .home {
+    row-gap: 1.6rem;
+  }
+
   .home-footer span {
     margin-left: 0;
   }
