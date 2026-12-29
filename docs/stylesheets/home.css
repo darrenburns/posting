@@ -70,9 +70,10 @@
 }
 
 .home-install button {
-  padding: 0.6rem 1rem;
+  padding: 0.5rem 1rem;
   font-size: 0.8rem;
   font-weight: 700;
+  line-height: inherit;
   color: var(--on-primary);
   background: var(--primary);
   cursor: pointer;
@@ -107,7 +108,8 @@
 }
 
 .home-tabs button {
-  padding: 0.55rem 0.8rem;
+  padding: 0.45rem 0.8rem;
+  line-height: inherit;
   text-align: left;
   color: inherit;
   cursor: pointer;
@@ -195,7 +197,7 @@
   }
 
   .home-tabs button {
-    padding-block: 0.35rem;
+    padding-block: 0.25rem;
   }
 }
 
