@@ -28,6 +28,7 @@
 - 从 OpenAPI、Postman 和 Bruno 导入
 - 命令面板，快速访问各项功能
 - `posting remote`，让 Claude Code、Codex 这类编码智能体通过你正打开的 Posting 发送请求，你可以实时旁观
+- 在 Posting 3 中，用 [`posting run api/health.posting.yaml --json`](https://posting.sh/guide/running/) 按文件路径运行单个已保存的请求，无需打开 Posting 的交互界面
 
 ## 跳转模式（Jump mode）
 
