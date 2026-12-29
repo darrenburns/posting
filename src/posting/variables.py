@@ -8,7 +8,7 @@ from dotenv import dotenv_values
 
 
 _VARIABLES_PATTERN = re.compile(
-    r"(?:(?:^|[^\$])(?:\$\$)*)(\$(?:\{([a-zA-Z_]\w*)\}|([a-zA-Z_]\w*)|$))"
+    r"(?<!\$)(?:\$\$)*(\$(?:\{([a-zA-Z_]\w*)\}|([a-zA-Z_]\w*)))"
 )
 
 
