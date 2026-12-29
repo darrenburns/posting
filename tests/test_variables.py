@@ -20,6 +20,10 @@ from posting.variables import find_variables, variable_range_at_cursor
         ),  # Multiple vars with braces
         ("$${hello}", []),  # Escaped braces
         ("${}", []),  # Empty braces
+        ("$host$path", [("host", 0, 5), ("path", 5, 10)]),
+        ("${host}${path}", [("host", 0, 7), ("path", 7, 14)]),
+        ("$host${path}", [("host", 0, 5), ("path", 5, 12)]),
+        ("$$host$path", [("path", 6, 11)]),
     ],
 )
 def test_find_variables(text: str, expected: list[tuple[str, int, int]]):
@@ -67,6 +71,7 @@ def test_find_variables(text: str, expected: list[tuple[str, int, int]]):
         ("$${name}", 3, None),
         ("$${name}", 4, None),
         ("$${name}", 5, None),
+        ("$host$path", 7, (5, 10)),
     ],
 )
 def test_variable_range_at_cursor(
