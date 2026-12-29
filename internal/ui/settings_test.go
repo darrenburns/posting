@@ -149,3 +149,73 @@ func TestFocusOnRequestOpen(tt *testing.T) {
 		tt.Fatalf("request tab = %q, want body", got)
 	}
 }
+
+func TestCollectionBrowserWidth(tt *testing.T) {
+	almost := func(got, want float64) bool { return math.Abs(got-want) < 1e-9 }
+	ratio := func(app *App) float64 { return app.sidebarSplit.DividerPosition.Peek() }
+	available := float64(snapW - 1) // the split pane's one-cell divider
+
+	// Unset: the default share of the terminal is kept.
+	app := settingsApp(tt, func(*config.Settings) {})
+	t.RenderToPlainString(app, snapW, snapH)
+	if got := ratio(app); !almost(got, sidebarDefaultRatio) {
+		tt.Fatalf("unset width: ratio = %v, want %v", got, sidebarDefaultRatio)
+	}
+
+	// A configured width in columns sets the sidebar's split ratio, and the
+	// divider lands at that column.
+	app = settingsApp(tt, func(s *config.Settings) { s.CollectionBrowser.Width = 30 })
+	buf := t.RenderToBuffer(app, snapW, snapH)
+	if got, want := ratio(app), 30/available; !almost(got, want) {
+		tt.Fatalf("width 30: ratio = %v, want %v", got, want)
+	}
+	divider := -1
+	for x := 0; x < snapW; x++ {
+		if buf.CellAt(x, 0).Content == "▏" {
+			divider = x
+			break
+		}
+	}
+	if divider != 30 {
+		tt.Fatalf("width 30: divider at column %d, want 30", divider)
+	}
+
+	// The width is applied once: a later drag of the divider is kept.
+	app.sidebarSplit.SetPosition(0.5)
+	t.RenderToPlainString(app, snapW, snapH)
+	if got := ratio(app); !almost(got, 0.5) {
+		tt.Fatalf("after drag: ratio = %v, want 0.5", got)
+	}
+
+	// With the sidebar on the right, the ratio is mirrored.
+	app = settingsApp(tt, func(s *config.Settings) {
+		s.CollectionBrowser.Position = "right"
+		s.CollectionBrowser.Width = 30
+	})
+	t.RenderToPlainString(app, snapW, snapH)
+	if got, want := ratio(app), 1-30/available; !almost(got, want) {
+		tt.Fatalf("right position: ratio = %v, want %v", got, want)
+	}
+
+	// Widths too small or too large keep sidebarMinPaneSize for each pane.
+	for _, sample := range []struct{ width, want int }{
+		{5, sidebarMinPaneSize},
+		{200, snapW - 1 - sidebarMinPaneSize},
+	} {
+		app = settingsApp(tt, func(s *config.Settings) { s.CollectionBrowser.Width = sample.width })
+		t.RenderToPlainString(app, snapW, snapH)
+		if got, want := ratio(app), float64(sample.want)/available; !almost(got, want) {
+			tt.Fatalf("width %d: ratio = %v, want %v", sample.width, got, want)
+		}
+	}
+
+	// A hidden sidebar still records the width for when it is shown.
+	app = settingsApp(tt, func(s *config.Settings) {
+		s.CollectionBrowser.ShowOnStartup = false
+		s.CollectionBrowser.Width = 30
+	})
+	t.RenderToPlainString(app, snapW, snapH)
+	if got, want := ratio(app), 30/available; !almost(got, want) {
+		tt.Fatalf("hidden sidebar: ratio = %v, want %v", got, want)
+	}
+}

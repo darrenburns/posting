@@ -125,6 +125,9 @@ type URLBarSettings struct {
 type CollectionBrowserSettings struct {
 	Position      string `yaml:"position"`
 	ShowOnStartup bool   `yaml:"show_on_startup"`
+	// Width is the sidebar's width in terminal columns. Zero keeps the
+	// default share of the terminal.
+	Width int `yaml:"width"`
 }
 
 type CommandPaletteSettings struct {
@@ -303,6 +306,10 @@ func (s *Settings) validate() []string {
 	check("layout", &s.Layout, d.Layout, "vertical", "horizontal")
 	check("spacing", &s.Spacing, d.Spacing, "standard", "compact")
 	check("collection_browser.position", &s.CollectionBrowser.Position, d.CollectionBrowser.Position, "left", "right")
+	if s.CollectionBrowser.Width < 0 {
+		warnings = append(warnings, fmt.Sprintf("Invalid collection_browser.width %d; using the default", s.CollectionBrowser.Width))
+		s.CollectionBrowser.Width = d.CollectionBrowser.Width
+	}
 	check("focus.on_startup", &s.Focus.OnStartup, "url", "", "url", "method", "collection")
 	check("focus.on_response", &s.Focus.OnResponse, "", "", "body", "tabs")
 	check("focus.on_request_open", &s.Focus.OnRequestOpen, "", "", "headers", "body", "query", "info", "url", "method", "path")

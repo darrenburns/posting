@@ -80,6 +80,14 @@ const (
 	layoutHorizontal layoutMode = "horizontal"
 )
 
+// sidebarDefaultRatio is the sidebar's share of the terminal when
+// collection_browser.width is unset.
+const sidebarDefaultRatio = 0.28
+
+// sidebarMinPaneSize is the narrowest the sidebar or the workspace may get,
+// matching the split pane's own minimum.
+const sidebarMinPaneSize = 24
+
 // App is the root widget.
 type App struct {
 	version    string
@@ -151,9 +159,12 @@ type App struct {
 	sidebarVisible t.Signal[bool]
 	sidebarTab     t.Signal[string]
 	sidebarSplit   *t.SplitPaneState
-	panelSplit     *t.SplitPaneState // between the request and response
-	layout         t.Signal[layoutMode]
-	expanded       t.Signal[string] // "", "request" or "response"
+	// sidebarWidthSet records that a configured collection_browser.width has
+	// been applied, so a later drag of the divider is not overridden.
+	sidebarWidthSet bool
+	panelSplit      *t.SplitPaneState // between the request and response
+	layout          t.Signal[layoutMode]
+	expanded        t.Signal[string] // "", "request" or "response"
 	// focus is where focus was when focusProbe last reported it.
 	focus focusAt
 
@@ -212,7 +223,7 @@ func New(cfg Config) *App {
 		// Like Posting 2, the configured hostname may contain markup.
 		host = settings.Heading.Hostname
 	}
-	sidebarRatio := 0.28
+	sidebarRatio := sidebarDefaultRatio
 	if settings.CollectionBrowser.Position == "right" {
 		sidebarRatio = 1 - sidebarRatio
 	}
@@ -961,6 +972,48 @@ func (a *App) focusRequestTab(key string) {
 	}
 }
 
+// applySidebarWidth turns a configured collection_browser.width (terminal
+// columns) into the sidebar's split ratio the first time the terminal width
+// is known. The split pane keeps at least sidebarMinPaneSize columns for each
+// pane, so the width is clamped to that range.
+func (a *App) applySidebarWidth(windowWidth int) {
+	if a.sidebarWidthSet || a.settings.CollectionBrowser.Width <= 0 || windowWidth <= 0 {
+		return
+	}
+	a.sidebarWidthSet = true
+	available := windowWidth - 1 // the split pane's one-cell divider
+	if available <= 0 {
+		return
+	}
+	width := a.settings.CollectionBrowser.Width
+	if width > available-sidebarMinPaneSize {
+		width = available - sidebarMinPaneSize
+	}
+	if width < sidebarMinPaneSize {
+		width = sidebarMinPaneSize
+	}
+	ratio := float64(width) / float64(available)
+	if a.settings.CollectionBrowser.Position == "right" {
+		ratio = 1 - ratio
+	}
+	a.sidebarSplit.SetPosition(ratio)
+}
+
+// sidebarWidthProbe reports the terminal width to the app so a configured
+// collection_browser.width can be applied as the sidebar's split ratio. It
+// takes no space: a zero-height child of the root column.
+type sidebarWidthProbe struct{ app *App }
+
+func (p sidebarWidthProbe) GetContentDimensions() (t.Dimension, t.Dimension) {
+	return t.Flex(1), t.Cells(0)
+}
+
+func (p sidebarWidthProbe) Build(t.BuildContext) t.Widget { return p }
+
+func (p sidebarWidthProbe) OnLayout(_ t.BuildContext, metrics t.LayoutMetrics) {
+	p.app.applySidebarWidth(metrics.Box().ContentWidth())
+}
+
 // ---------------------------------------------------------------------------
 // Root widget
 
@@ -998,7 +1051,7 @@ func (a *App) Build(ctx t.BuildContext) t.Widget {
 			State:        a.sidebarSplit,
 			First:        sidebar{app: a, background: background},
 			Second:       main,
-			MinPaneSize:  24,
+			MinPaneSize:  sidebarMinPaneSize,
 			DisableFocus: true,
 			// Keep the stroke against the sidebar edge, with the rest of
 			// its cell on the workspace side even while dragging.
@@ -1022,7 +1075,7 @@ func (a *App) Build(ctx t.BuildContext) t.Widget {
 		Dynamic: true,
 		Child: t.Column{
 			Style:    t.Style{Width: t.Flex(1), Height: t.Flex(1), BackgroundColor: theme.Background},
-			Children: []t.Widget{main, footer{app: a}, overlays{app: a}},
+			Children: []t.Widget{main, footer{app: a}, overlays{app: a}, sidebarWidthProbe{app: a}},
 		},
 	}
 }

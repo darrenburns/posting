@@ -31,8 +31,9 @@ the rest of the session:
   ++alt+z++ expands the Request or Response panel, whichever has focus (the Request panel if neither
   does), and pressing it again restores both.
 
-To make any of these permanent, set `layout`, `collection_browser.show_on_startup` or
-`collection_browser.position` in your [configuration](./configuration.md).
+To make any of these permanent, set `layout`, `collection_browser.show_on_startup`,
+`collection_browser.position` or `collection_browser.width` in your
+[configuration](./configuration.md).
 
 ## Jump mode
 

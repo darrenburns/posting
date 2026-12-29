@@ -3,6 +3,14 @@
 toc: sections
 ---
 
+## [Unreleased]
+
+### Added
+
+- `collection_browser.width` sets the sidebar width in terminal columns. Unset keeps the default
+  share of the terminal; the sidebar and workspace keep at least 24 columns each, and the divider
+  can still be dragged.
+
 ## 3.0.0-beta.1 [15th October 2026]
 
 ### Added
