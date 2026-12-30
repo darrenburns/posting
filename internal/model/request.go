@@ -300,18 +300,7 @@ func cloneKV(in []KeyValue) []KeyValue {
 // PathParamNames returns the names of ":param" tokens in a URL path, in order
 // and without duplicates. "::name" is an escaped literal colon.
 func PathParamNames(rawURL string) []string {
-	path := rawURL
-	if i := strings.Index(path, "://"); i >= 0 {
-		path = path[i+3:]
-		j := strings.IndexByte(path, '/')
-		if j < 0 {
-			return nil
-		}
-		path = path[j:]
-	}
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
+	_, path, _ := splitURLPath(rawURL)
 	var names []string
 	seen := map[string]bool{}
 	for _, segment := range strings.Split(path, "/") {

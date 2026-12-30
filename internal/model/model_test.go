@@ -48,6 +48,27 @@ func TestResolvePathParams(t *testing.T) {
 	}
 }
 
+func TestPathParamsIgnoreQueryAndFragment(t *testing.T) {
+	params := []KeyValue{{Name: "id", Value: "a/b"}}
+	for _, tc := range []struct {
+		raw   string
+		names []string
+		want  string
+	}{
+		{"https://example.com?next=/:id", nil, "https://example.com?next=/:id"},
+		{"https://example.com#/:id/::raw", nil, "https://example.com#/:id/::raw"},
+		{"${BASE}/:id?next=https://other.test/:other", []string{"id"}, "${BASE}/a%2Fb?next=https://other.test/:other"},
+		{"/:id#https://other.test/:other", []string{"id"}, "/a%2Fb#https://other.test/:other"},
+	} {
+		if got := PathParamNames(tc.raw); !reflect.DeepEqual(got, tc.names) {
+			t.Errorf("PathParamNames(%q) = %v, want %v", tc.raw, got, tc.names)
+		}
+		if got := ResolvePathParams(tc.raw, params); got != tc.want {
+			t.Errorf("ResolvePathParams(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
 func TestSortCollection(t *testing.T) {
 	c := &Collection{Requests: []Request{
 		{Name: "b", Method: MethodDelete},
