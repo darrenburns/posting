@@ -150,7 +150,7 @@ def format_request(name: str, request: PostmanRequest) -> RequestModel:
                 QueryParam(
                     name=param.key,
                     value=param.value if param.value is not None else "",
-                    enabled=param.disabled if param.disabled is not None else True,
+                    enabled=not param.disabled if param.disabled is not None else True,
                 )
             )
 

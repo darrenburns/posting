@@ -1,6 +1,12 @@
 from pathlib import Path
 from posting.collection import Collection, Options, QueryParam, RequestModel, Scripts
-from posting.importing.postman import Variable, import_postman_spec
+from posting.importing.postman import (
+    PostmanRequest,
+    Url,
+    Variable,
+    format_request,
+    import_postman_spec,
+)
 
 
 def test_import_postman_spec():
@@ -93,4 +99,26 @@ def test_import_postman_spec():
 
     assert postman_collection.variable == [
         Variable(key="baseUrl", value="https://api.example.com")
+    ]
+
+
+def test_format_request_respects_query_param_disabled():
+    request = PostmanRequest(
+        method="GET",
+        url=Url(
+            raw="https://example.com/items?active=1&inactive=2&omitted=3",
+            query=[
+                Variable(key="active", value="1", disabled=False),
+                Variable(key="inactive", value="2", disabled=True),
+                Variable(key="omitted", value="3"),
+            ],
+        ),
+    )
+
+    result = format_request("Get Items", request)
+
+    assert result.params == [
+        QueryParam(name="active", value="1", enabled=True),
+        QueryParam(name="inactive", value="2", enabled=False),
+        QueryParam(name="omitted", value="3", enabled=True),
     ]
