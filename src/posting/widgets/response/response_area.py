@@ -179,6 +179,7 @@ class ResponseArea(Vertical):
 def content_type_to_language(content_type: str) -> str | None:
     """Given the value of an HTTP content-type header, return the name
     of the language to use in the response body text area."""
+    content_type = content_type.strip().lower()
     if content_type.startswith("application/json"):
         return "json"
     elif content_type.startswith("text/html") or content_type.startswith(
