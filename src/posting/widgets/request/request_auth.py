@@ -225,12 +225,12 @@ class RequestAuth(VerticalScroll):
             return
         match auth.type:
             case "basic":
-                self.query_one("#auth-type-select", Select).value = "basic"
                 if auth.basic is None:
                     log.warning(
                         "Basic auth selected, but no values provided for username or password."
                     )
                     return
+                self.query_one("#auth-type-select", Select).value = "basic"
                 self.query_one("#auth-form-basic", UserNamePasswordForm).set_values(
                     auth.basic.username,
                     auth.basic.password,
