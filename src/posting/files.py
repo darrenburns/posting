@@ -80,7 +80,7 @@ def request_file_exists(file_name: str, parent_directory: Path) -> bool:
         bool: True if a file with the same stem exists in the given parent directory, otherwise False.
     """
     for path in parent_directory.iterdir():
-        if not path.name.endswith(FILE_SUFFIX) or path.name.endswith("posting.yml"):
+        if not (path.name.endswith(FILE_SUFFIX) or path.name.endswith("posting.yml")):
             continue
 
         stem = path.stem
