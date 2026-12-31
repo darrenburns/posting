@@ -211,14 +211,14 @@ class PostingProvider(Provider):
                 ),
             )
 
-            commands_to_show.append(
-                (
-                    "variables: Show variables",
-                    lambda: app.push_screen(VariablesModal()),
-                    "View the variables available to requests, and where they came from",
-                    True,
-                ),
-            )
+        commands_to_show.append(
+            (
+                "variables: Show variables",
+                lambda: app.push_screen(VariablesModal()),
+                "View the variables available to requests, and where they came from",
+                True,
+            ),
+        )
 
         commands_to_show.append(
             (
