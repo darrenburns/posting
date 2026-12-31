@@ -1,5 +1,9 @@
 import pytest
-from posting.files import is_valid_filename
+from posting.files import (
+    get_unique_request_filename,
+    is_valid_filename,
+    request_file_exists,
+)
 
 
 @pytest.mark.parametrize(
@@ -56,3 +60,20 @@ def test_is_valid_filename_with_none():
 )
 def test_is_valid_filename_os_specific(os_specific_filename, expected):
     assert is_valid_filename(os_specific_filename) == expected
+
+
+def test_request_file_exists_detects_posting_yml(tmp_path):
+    (tmp_path / "users.posting.yml").write_text("name: Users\n")
+
+    assert request_file_exists("users.posting.yml", tmp_path) is True
+    assert request_file_exists("users.posting.yaml", tmp_path) is True
+    assert request_file_exists("other.posting.yml", tmp_path) is False
+
+
+def test_get_unique_request_filename_avoids_existing_posting_yml(tmp_path):
+    (tmp_path / "users.posting.yml").write_text("name: Users\n")
+
+    assert (
+        get_unique_request_filename("users.posting.yml", tmp_path)
+        == "users-01.posting.yaml"
+    )
