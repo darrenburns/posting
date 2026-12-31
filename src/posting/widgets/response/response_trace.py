@@ -54,11 +54,14 @@ class ResponseTrace(VerticalScroll):
         else:
             for event_name, status_times in self.events.items():
                 if "completed" in status_times:
-                    duration_ns = status_times["completed"] - status_times["started"]
-                    duration_ms = duration_ns / 1000000
-                    yield Label(
-                        f"[b]{event_name}[/b]: [green]{duration_ms:.2f}ms[/green]"
-                    )
+                    if "started" in status_times:
+                        duration_ns = status_times["completed"] - status_times["started"]
+                        duration_ms = duration_ns / 1000000
+                        yield Label(
+                            f"[b]{event_name}[/b]: [green]{duration_ms:.2f}ms[/green]"
+                        )
+                    else:
+                        yield Label(f"[b]{event_name}[/b]: [green]complete[/green]")
                 elif "failed" in status_times:
                     yield Label(f"[b]{event_name}[/b]: [red]failed[/red]")
                 else:
@@ -71,9 +74,9 @@ class ResponseTrace(VerticalScroll):
             case "started":
                 events[event_name] = {"started": time.perf_counter_ns()}
             case "complete":
-                events[event_name]["completed"] = time.perf_counter_ns()
+                events.setdefault(event_name, {})["completed"] = time.perf_counter_ns()
             case "failed":
-                events[event_name]["failed"] = time.perf_counter_ns()
+                events.setdefault(event_name, {})["failed"] = time.perf_counter_ns()
             case _:
                 pass
 
