@@ -305,3 +305,49 @@ def test_get_openapi_models_31():
     models = _get_openapi_models("3.1.0")
     OpenAPI = models[0]
     assert "v3_0" not in OpenAPI.__module__
+
+
+def test_import_openapi_3_1_resolves_form_urlencoded_schema_ref(tmp_path: Path):
+    """Test importing form-urlencoded request body whose schema is a $ref."""
+    spec = {
+        "openapi": "3.1.0",
+        "info": {"title": "Form schema ref", "version": "1.0"},
+        "paths": {
+            "/login": {
+                "post": {
+                    "summary": "Login",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/x-www-form-urlencoded": {
+                                "schema": {"$ref": "#/components/schemas/LoginForm"},
+                            }
+                        },
+                    },
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "LoginForm": {
+                    "type": "object",
+                    "properties": {
+                        "username": {"type": "string"},
+                        "password": {"type": "string"},
+                    },
+                }
+            }
+        },
+    }
+    spec_path = tmp_path / "spec_form_ref.json"
+    spec_path.write_text(json.dumps(spec))
+
+    collection = import_openapi_spec(spec_path)
+
+    assert len(collection.requests) == 1
+    request = collection.requests[0]
+    assert request.body is not None
+    assert request.body.form_data is not None
+    assert [item.name for item in request.body.form_data] == ["username", "password"]
+    assert all(item.value == "" for item in request.body.form_data)

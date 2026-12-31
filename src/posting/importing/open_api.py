@@ -499,9 +499,14 @@ def import_openapi_spec(spec_path: str | Path) -> Collection:
                 elif "application/x-www-form-urlencoded" in content:
                     form_data: list[FormItem] = []
                     body = content["application/x-www-form-urlencoded"]
+                    form_schema = body.media_type_schema
+                    if isinstance(form_schema, models.Reference):
+                        form_schema = parse_schema_ref(
+                            form_schema.ref, openapi, models.Reference
+                        )
                     for prop_name, _prop_schema in (
-                        isinstance(body.media_type_schema, models.Schema)
-                        and body.media_type_schema.properties
+                        isinstance(form_schema, models.Schema)
+                        and form_schema.properties
                         or {}
                     ).items():
                         form_data.append(FormItem(name=prop_name, value=""))
