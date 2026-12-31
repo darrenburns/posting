@@ -287,9 +287,9 @@ class CurlImport:
         # Build the request body if one exists
         body: RequestBody | None = None
         if self.data or self.form:
-            if self.is_form_data:
+            if self.is_form_data or self.is_multipart_data:
                 # Use form data pairs from either -F or -d
-                form_data = self.data_pairs
+                form_data = self.form if self.is_multipart_data else self.data_pairs
                 body = RequestBody(
                     form_data=[
                         FormItem(name=name, value=value) for name, value in form_data

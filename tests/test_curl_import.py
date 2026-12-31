@@ -284,3 +284,21 @@ def test_curl_with_proxy_flag():
     curl_command = "curl --proxy 'http://proxy:8080' http://example.com"
     curl_import = CurlImport(curl_command)
     assert curl_import.url == "http://example.com"
+
+
+def test_curl_with_multipart_form_flag_to_request_model():
+    """Test that -F/--form fields are preserved in the imported RequestBody."""
+    from posting.collection import FormItem
+
+    curl_command = "curl -F 'name=alice' -F 'role=admin' https://example.com/upload"
+    curl_import = CurlImport(curl_command)
+    request = curl_import.to_request_model()
+
+    assert curl_import.method == "POST"
+    assert curl_import.is_multipart_data is True
+    assert request.body is not None
+    assert request.body.form_data == [
+        FormItem(name="name", value="alice"),
+        FormItem(name="role", value="admin"),
+    ]
+    assert request.body.content is None
