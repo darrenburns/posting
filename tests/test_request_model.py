@@ -1,4 +1,4 @@
-from posting.collection import QueryParam, RequestModel
+from posting.collection import Collection, QueryParam, RequestModel
 
 
 def test_apply_template_absorbs_url_query_params():
@@ -52,3 +52,21 @@ def test_percent_encoded_dollar_is_literal_not_a_variable():
     request = RequestModel(url='http://example.com/?q=%24NOT_A_VARIABLE')
     request.apply_template({})
     assert request.params == [QueryParam(name='q', value='$NOT_A_VARIABLE')]
+
+
+def test_from_directory_handles_non_normalized_paths(tmp_path, monkeypatch):
+    sub = tmp_path / "col" / "users"
+    sub.mkdir(parents=True)
+    (sub / "get.posting.yaml").write_text(
+        "name: Get Users\nmethod: GET\nurl: https://example.com\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    for arg in ("./col", "col/", "col//"):
+        collection = Collection.from_directory(arg)
+        assert [child.name for child in collection.children] == ["users"]
+        assert [req.name for req in collection.children[0].requests] == ["Get Users"]
+
+    monkeypatch.chdir(tmp_path / "col")
+    dot_collection = Collection.from_directory(".")
+    assert [child.name for child in dot_collection.children] == ["users"]

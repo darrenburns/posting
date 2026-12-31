@@ -520,9 +520,7 @@ class Collection(BaseModel):
             try:
                 path_string = str(file_path)
                 request = load_request_from_yaml(path_string)
-                path_parts = (
-                    path_string[len(directory) :].strip(os.path.sep).split(os.path.sep)
-                )
+                path_parts = file_path.relative_to(directory_path).parts
                 current_level = root_collection
                 subpath = root_collection.path
                 for part in path_parts[:-1]:
