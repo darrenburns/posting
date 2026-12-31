@@ -49,10 +49,13 @@ class ScriptPathInput(Input):
         Returns:
             The resolved script path if it exists, None otherwise.
         """
-        # Handle the `path/to/script.py:function_name` syntax
+        # Handle the `path/to/script.py:function_name` syntax without
+        # splitting on colons inside paths (e.g. Windows drive letters).
         value = self.value.strip()
         if ":" in value:
-            value, _function_name = value.split(":")
+            candidate_path, suffix = value.rsplit(":", 1)
+            if suffix.isidentifier():
+                value = candidate_path
 
         # Paths are interpreted relative to the collection root
         script_path = Path(value)
